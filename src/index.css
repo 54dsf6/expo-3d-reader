@@ -1,0 +1,240 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.28);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.48);
+  }
+}
+
+/* Humanist Editorial Serif stack paired with Monospace spatial telemetry */
+.font-editorial {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC",
+    "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+}
+
+/* 3D Book-Opening Transition Portal Keyframes */
+@keyframes bookPortalBackdrop {
+  0% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes bookCoverFlipOpen {
+  0% {
+    transform: perspective(1600px) scale(0.84) rotateY(0deg);
+  }
+  32% {
+    transform: perspective(1600px) scale(1.04) rotateY(-18deg);
+  }
+  100% {
+    transform: perspective(1600px) scale(1.38) rotateY(-122deg);
+    opacity: 0;
+  }
+}
+
+@keyframes bookInnerSheetExpand {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.animate-book-backdrop {
+  animation: bookPortalBackdrop 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-book-cover-flip {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  animation: bookCoverFlipOpen 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-book-sheet-expand {
+  animation: bookInnerSheetExpand 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes readerFlipNext {
+  0% {
+    opacity: 0.55;
+    transform: perspective(1500px) rotateY(-22deg) scale(0.985);
+    transform-origin: left center;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1500px) rotateY(0deg) scale(1);
+    transform-origin: left center;
+  }
+}
+
+@keyframes readerFlipPrev {
+  0% {
+    opacity: 0.55;
+    transform: perspective(1500px) rotateY(22deg) scale(0.985);
+    transform-origin: right center;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1500px) rotateY(0deg) scale(1);
+    transform-origin: right center;
+  }
+}
+
+.animate-page-flip-next {
+  animation: readerFlipNext 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-page-flip-prev {
+  animation: readerFlipPrev 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reader-paginated-columns img,
+.reader-paginated-columns pre,
+.reader-paginated-columns blockquote,
+.reader-paginated-columns table,
+.reader-paginated-columns figure {
+  break-inside: avoid;
+  max-height: 92%;
+}
+
+/* Clean typography for 2D distraction-free EPUB / Markdown / TXT reading */
+.reader-prose h1,
+.reader-prose h2,
+.reader-prose h3 {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC",
+    Georgia, serif;
+}
+
+.reader-prose h1 {
+  font-size: 1.7em;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 0.4em 0 0.85em;
+}
+
+.reader-prose h2 {
+  font-size: 1.38em;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 1.4em 0 0.65em;
+}
+
+.reader-prose h3 {
+  font-size: 1.16em;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 1.2em 0 0.5em;
+}
+
+.reader-prose p {
+  margin: 0 0 1.08em;
+  text-align: justify;
+  word-break: break-word;
+}
+
+.reader-prose blockquote {
+  margin: 1.25em 0;
+  padding: 0.65em 1.1em;
+  border-left: 3px solid currentColor;
+  opacity: 0.85;
+  background: rgba(128, 128, 128, 0.07);
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+.reader-prose ul,
+.reader-prose ol {
+  margin: 0.8em 0 1.1em;
+  padding-left: 1.5em;
+}
+
+.reader-prose ul {
+  list-style-type: disc;
+}
+
+.reader-prose ol {
+  list-style-type: decimal;
+}
+
+.reader-prose li {
+  margin-bottom: 0.35em;
+}
+
+.reader-prose pre {
+  margin: 1.1em 0;
+  padding: 0.95rem 1.1rem;
+  overflow-x: auto;
+  border-radius: 0.65rem;
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  font-size: 0.86em;
+  line-height: 1.6;
+}
+
+.reader-prose code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.12em 0.36em;
+  border-radius: 0.3rem;
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.reader-prose pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.reader-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.2em 0;
+  font-size: 0.92em;
+}
+
+.reader-prose th,
+.reader-prose td {
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+}
+
+.reader-prose th {
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.08);
+}
+
+.reader-prose img,
+.reader-prose svg {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 1em auto;
+  display: block;
+}

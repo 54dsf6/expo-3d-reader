@@ -1,0 +1,52 @@
+{
+  "name": "expo-3d-reader",
+  "private": false,
+  "version": "0.2.0",
+  "description": "Open-source 3D spatial e-book reader & Zotero holographic academic duel-card shelf inspired by Shopify Editions Expo Mode (EPUB, PDF, TXT, Markdown, Zotero)",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "ebook-reader",
+    "zotero",
+    "threejs",
+    "3d-bookshelf",
+    "epub",
+    "pdf",
+    "academic-papers",
+    "react",
+    "vite"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "dompurify": "^3.2.4",
+    "idb": "^8.0.2",
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.477.0",
+    "marked": "^15.0.7",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/dompurify": "^3.0.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@types/three": "^0.174.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "^4.0.9",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}
