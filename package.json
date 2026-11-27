@@ -1,7 +1,7 @@
 {
   "name": "expo-3d-reader",
   "private": false,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Open-source 3D spatial e-book reader & Zotero holographic academic duel-card shelf inspired by Shopify Editions Expo Mode (EPUB, PDF, TXT, Markdown, Zotero)",
   "license": "MIT",
   "type": "module",

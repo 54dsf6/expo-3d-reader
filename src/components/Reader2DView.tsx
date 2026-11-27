@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -338,9 +338,24 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
   const activeTocItemRef = useRef<HTMLButtonElement | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const chapterElsRef = useRef<Map<number, HTMLElement>>(new Map());
+  const bottomSentinelRef = useRef<HTMLDivElement | null>(null);
+  const prependAnchorHeightRef = useRef<number | null>(null);
+  const currentScrollRatioRef = useRef<number>(book.progress.scrollRatio || 0);
   const pendingScrollRatioRef = useRef<number | null>(book.progress.scrollRatio || 0);
+  const pendingChapterScrollRef = useRef<{
+    idx: number;
+    ratio: number;
+    smooth?: boolean;
+  } | null>({
+    idx: Math.max(0, book.progress.chapterIndex || 0),
+    ratio: book.progress.scrollRatio || 0,
+    smooth: false,
+  });
   const pendingInitialPdfScrollRef = useRef(true);
   const saveTimerRef = useRef<number | null>(null);
+  const [scrollWinStart, setScrollWinStart] = useState(0);
+  const [scrollWinEnd, setScrollWinEnd] = useState(0);
 
   const pageTurnMode: PageTurnMode = prefs.pageTurnMode || 'scroll';
   const fontFamily: ReaderFontFamily = prefs.fontFamily || 'serif';
@@ -408,6 +423,11 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
   const registerPdfPageEl = useCallback((pageNum: number, el: HTMLDivElement | null) => {
     if (el) pdfPageElsRef.current.set(pageNum, el);
     else pdfPageElsRef.current.delete(pageNum);
+  }, []);
+
+  const registerChapterEl = useCallback((idx: number, el: HTMLElement | null) => {
+    if (el) chapterElsRef.current.set(idx, el);
+    else chapterElsRef.current.delete(idx);
   }, []);
 
   // Measure viewer container width for responsive PDF & multi-column sizing
@@ -506,14 +526,27 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
             return;
           }
           cleanupFn = parsed.cleanup;
+          chapterElsRef.current.clear();
           setParsedBook(parsed);
           setTocChapters(parsed.chapters);
-          const safeIdx = Math.min(
-            Math.max(0, book.progress.chapterIndex || 0),
-            Math.max(0, parsed.chapters.length - 1)
-          );
+          const lastChapIdx = Math.max(0, parsed.chapters.length - 1);
+          const safeIdx = Math.min(Math.max(0, book.progress.chapterIndex || 0), lastChapIdx);
+          if (parsed.chapters.length <= 80) {
+            setScrollWinStart(0);
+            setScrollWinEnd(lastChapIdx);
+          } else {
+            setScrollWinStart(Math.max(0, safeIdx - 5));
+            setScrollWinEnd(Math.min(lastChapIdx, safeIdx + 12));
+          }
           setChapterIndex(safeIdx);
-          pendingScrollRatioRef.current = book.progress.scrollRatio || 0;
+          const initRatio = book.progress.scrollRatio || 0;
+          currentScrollRatioRef.current = initRatio;
+          pendingScrollRatioRef.current = initRatio;
+          pendingChapterScrollRef.current = {
+            idx: safeIdx,
+            ratio: initRatio,
+            smooth: false,
+          };
         }
       } catch (err) {
         if (!cancelled) {
@@ -583,20 +616,81 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     fontFamily,
   ]);
 
-  // Restore scroll position in `scroll` mode for EPUB / TXT / MD
-  useEffect(() => {
-    if (loading || book.format === 'pdf' || isPaginatedMode) return;
+  // Preserve exact visual scroll position when earlier chapters are prepended above viewport
+  useLayoutEffect(() => {
+    const prevHeight = prependAnchorHeightRef.current;
+    if (prevHeight === null) return;
+    prependAnchorHeightRef.current = null;
     const el = scrollContainerRef.current;
     if (!el) return;
+    const delta = el.scrollHeight - prevHeight;
+    if (delta > 0) {
+      el.scrollTop += delta;
+    }
+  }, [scrollWinStart]);
 
-    const ratio = pendingScrollRatioRef.current ?? 0;
-    pendingScrollRatioRef.current = null;
+  // Auto-append subsequent chapters ahead of the viewport during continuous downward scrolling
+  useEffect(() => {
+    if (loading || book.format === 'pdf' || isPaginatedMode || !parsedBook) return;
+    const lastIdx = parsedBook.chapters.length - 1;
+    if (scrollWinEnd >= lastIdx) return;
+    const rootEl = scrollContainerRef.current;
+    const sentinel = bottomSentinelRef.current;
+    if (!rootEl || !sentinel) return;
 
-    requestAnimationFrame(() => {
-      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-      el.scrollTop = maxScroll * ratio;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setScrollWinEnd((prev) => Math.min(lastIdx, prev + 12));
+        }
+      },
+      { root: rootEl, rootMargin: '1800px 0px' }
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [loading, book.format, isPaginatedMode, parsedBook, scrollWinEnd]);
+
+  // Restore / jump to exact chapter & intra-chapter offset in continuous `scroll` mode
+  // (Only runs on initial load, switching from paginated -> scroll, or explicit TOC/keyboard jump!)
+  const prevPaginatedRef = useRef(isPaginatedMode);
+  useEffect(() => {
+    if (prevPaginatedRef.current && !isPaginatedMode && book.format !== 'pdf') {
+      pendingChapterScrollRef.current = {
+        idx: chapterIndex,
+        ratio: currentScrollRatioRef.current,
+        smooth: false,
+      };
+    }
+    prevPaginatedRef.current = isPaginatedMode;
+  }, [isPaginatedMode, book.format, chapterIndex]);
+
+  useEffect(() => {
+    if (loading || book.format === 'pdf' || isPaginatedMode || !parsedBook) return;
+    const target = pendingChapterScrollRef.current;
+    if (!target) return;
+
+    const raf = requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      const chapEl = chapterElsRef.current.get(target.idx);
+      if (!container || !chapEl) return;
+
+      pendingChapterScrollRef.current = null;
+      const containerRect = container.getBoundingClientRect();
+      const chapRect = chapEl.getBoundingClientRect();
+      const chapTopInScroll = container.scrollTop + (chapRect.top - containerRect.top);
+      const offsetWithinChap =
+        target.ratio > 0.01 ? Math.max(0, chapRect.height * target.ratio) : 0;
+      const destTop = Math.max(0, chapTopInScroll + offsetWithinChap - 12);
+
+      if (target.smooth) {
+        container.scrollTo({ top: destTop, behavior: 'smooth' });
+      } else {
+        container.scrollTop = destTop;
+      }
     });
-  }, [loading, chapterIndex, book.format, isPaginatedMode]);
+
+    return () => cancelAnimationFrame(raf);
+  }, [loading, book.format, isPaginatedMode, parsedBook, scrollWinStart, scrollWinEnd, chapterIndex]);
 
   // Scroll initial PDF page into view when opening PDF in continuous `scroll` mode
   useEffect(() => {
@@ -736,15 +830,57 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     }
 
     if (!parsedBook) return;
-    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-    const ratio = maxScroll <= 4 ? 1 : Math.min(1, Math.max(0, el.scrollTop / maxScroll));
     const totalChapters = Math.max(1, parsedBook.chapters.length);
-    const pct = Math.min(100, Math.round(((chapterIndex + ratio) / totalChapters) * 100));
+
+    // Prepend earlier chapters seamlessly if user scrolls near the top of a windowed book
+    if (scrollWinStart > 0 && el.scrollTop < 900 && prependAnchorHeightRef.current === null) {
+      prependAnchorHeightRef.current = el.scrollHeight;
+      setScrollWinStart((prev) => Math.max(0, prev - 10));
+    }
+
+    // Detect active chapter & intra-chapter ratio at the viewport reading line
+    const containerRect = el.getBoundingClientRect();
+    const readingLineY = containerRect.top + el.clientHeight * 0.32;
+    let activeIdx = chapterIndex;
+    let intraRatio = 0;
+    let matched = false;
+
+    const sortedEntries = Array.from(chapterElsRef.current.entries()).sort((a, b) => a[0] - b[0]);
+    for (const [idx, node] of sortedEntries) {
+      const r = node.getBoundingClientRect();
+      if (r.top <= readingLineY && r.bottom >= readingLineY) {
+        activeIdx = idx;
+        intraRatio = Math.min(1, Math.max(0, (readingLineY - r.top) / Math.max(1, r.height)));
+        matched = true;
+        break;
+      }
+      if (r.top <= readingLineY) {
+        activeIdx = idx;
+        intraRatio = 1;
+        matched = true;
+      }
+    }
+    if (!matched && sortedEntries.length > 0) {
+      activeIdx = sortedEntries[0][0];
+      intraRatio = 0;
+    }
+
+    currentScrollRatioRef.current = intraRatio;
+    if (activeIdx !== chapterIndex) {
+      setChapterIndex(activeIdx);
+    }
+
+    const atVeryEnd =
+      scrollWinEnd >= totalChapters - 1 &&
+      el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+    const pct = atVeryEnd
+      ? 100
+      : Math.min(100, Math.round(((activeIdx + intraRatio) / totalChapters) * 100));
 
     onUpdateProgress(book.id, {
       percentage: pct,
-      chapterIndex,
-      scrollRatio: ratio,
+      chapterIndex: activeIdx,
+      scrollRatio: intraRatio,
       pdfPage: 1,
       updatedAt: Date.now(),
     });
@@ -757,6 +893,8 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     pdfScale,
     parsedBook,
     chapterIndex,
+    scrollWinStart,
+    scrollWinEnd,
     onUpdateProgress,
   ]);
 
@@ -773,13 +911,27 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
   const goToChapter = useCallback(
     (nextIdx: number, jumpToLastPage = false) => {
       if (!parsedBook) return;
-      const clamped = Math.max(0, Math.min(parsedBook.chapters.length - 1, nextIdx));
+      const lastChapIdx = Math.max(0, parsedBook.chapters.length - 1);
+      const clamped = Math.max(0, Math.min(lastChapIdx, nextIdx));
+      currentScrollRatioRef.current = jumpToLastPage ? 1 : 0;
       pendingScrollRatioRef.current = jumpToLastPage ? null : 0;
       pendingJumpLastSubPageRef.current = jumpToLastPage;
       setSubPageIdx(0);
+
+      if (!isPaginatedMode) {
+        setScrollWinStart((prev) => (clamped < prev ? Math.max(0, clamped - 5) : prev));
+        setScrollWinEnd((prev) =>
+          clamped > prev ? Math.min(lastChapIdx, clamped + 12) : prev
+        );
+        pendingChapterScrollRef.current = {
+          idx: clamped,
+          ratio: 0,
+          smooth: chapterElsRef.current.has(clamped),
+        };
+      }
       setChapterIndex(clamped);
     },
-    [parsedBook]
+    [parsedBook, isPaginatedMode]
   );
 
   const jumpToPdfPage = useCallback(
@@ -1085,7 +1237,12 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => onChangePrefs({ pageTurnMode: key })}
+                  onClick={() => {
+                    if (key !== 'scroll' && pageTurnMode === 'scroll') {
+                      pendingScrollRatioRef.current = currentScrollRatioRef.current;
+                    }
+                    onChangePrefs({ pageTurnMode: key });
+                  }}
                   style={
                     active
                       ? { backgroundColor: themeCfg.activeSegBg, color: themeCfg.activeSegInk }
@@ -1431,7 +1588,12 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                     <button
                       key={key}
                       type="button"
-                      onClick={() => onChangePrefs({ pageTurnMode: key })}
+                      onClick={() => {
+                    if (key !== 'scroll' && pageTurnMode === 'scroll') {
+                      pendingScrollRatioRef.current = currentScrollRatioRef.current;
+                    }
+                    onChangePrefs({ pageTurnMode: key });
+                  }}
                       style={
                         active
                           ? { backgroundColor: themeCfg.activeSegBg, color: themeCfg.activeSegInk }
@@ -1712,10 +1874,11 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
         onPointerMove={handleStagePointerMove}
         onPointerUp={handleStagePointerUp}
         onPointerCancel={handleStagePointerUp}
-        className={`relative flex-1 ${
+        style={!isPaginatedMode ? { WebkitOverflowScrolling: 'touch' } : undefined}
+        className={`relative min-h-0 flex-1 ${
           isPaginatedMode
             ? 'flex flex-col items-center justify-between overflow-hidden px-4 py-5 select-none sm:px-8'
-            : 'overflow-y-auto px-5 py-9 sm:px-10 sm:py-14'
+            : 'touch-pan-y overflow-y-auto overscroll-y-contain px-5 py-9 sm:px-10 sm:py-14'
         }`}
       >
         {loading ? (
@@ -1933,80 +2096,80 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
               </div>
             </>
           ) : (
-            /* ================= EPUB / TXT / MD VERTICAL SCROLL MODE ================= */
-            <article
-              className={`mx-auto transition-all duration-150 ${fontFamilyClass}`}
+            /* ================= EPUB / TXT / MD CONTINUOUS VERTICAL SCROLL STREAM ================= */
+            <div
+              className={`mx-auto pb-20 transition-all duration-150 ${fontFamilyClass}`}
               style={{
                 maxWidth: `${prefs.maxWidth}px`,
                 fontSize: `${prefs.fontSize}px`,
                 lineHeight: prefs.lineHeight,
               }}
             >
-              {book.format === 'txt' ? (
-                <div>
-                  <h2
-                    style={{ borderColor: themeCfg.border }}
-                    className="font-editorial mb-8 border-b pb-3.5 text-2xl font-bold tracking-wide"
-                  >
-                    {currentChapter.title}
-                  </h2>
-                  <div className="space-y-4">
-                    {(currentChapter.textParagraphs ?? []).map((para, pIdx) => (
-                      <p key={pIdx} className="indent-8 text-justify leading-[inherit]">
-                        {para}
-                      </p>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div
-                  className="reader-prose"
-                  dangerouslySetInnerHTML={{ __html: currentChapter.html ?? '' }}
-                />
-              )}
+              {parsedBook &&
+                parsedBook.chapters
+                  .slice(scrollWinStart, scrollWinEnd + 1)
+                  .map((chap, sliceOffset) => {
+                    const realIdx = scrollWinStart + sliceOffset;
+                    const isFirstRendered = sliceOffset === 0 && scrollWinStart === 0;
+                    return (
+                      <section
+                        key={chap.id || `chap-${realIdx}`}
+                        ref={(el) => registerChapterEl(realIdx, el)}
+                        data-chapter-index={realIdx}
+                        style={{ borderColor: themeCfg.border }}
+                        className={isFirstRendered ? '' : 'mt-14 border-t pt-12'}
+                      >
+                        {!isFirstRendered && (
+                          <div
+                            style={{ color: themeCfg.muted }}
+                            className="font-mono-tabular mb-4 flex items-center gap-2 text-[11px] tracking-widest opacity-70"
+                          >
+                            <span>
+                              § {String(realIdx + 1).padStart(2, '0')} /{' '}
+                              {String(parsedBook.chapters.length).padStart(2, '0')}
+                            </span>
+                          </div>
+                        )}
 
-              {parsedBook && parsedBook.chapters.length > 1 && (
+                        {book.format === 'txt' ? (
+                          <div>
+                            <h2
+                              style={{ borderColor: themeCfg.border }}
+                              className="font-editorial mb-7 border-b pb-3.5 text-2xl font-bold tracking-wide"
+                            >
+                              {chap.title}
+                            </h2>
+                            <div className="space-y-4">
+                              {(chap.textParagraphs ?? []).map((para, pIdx) => (
+                                <p key={pIdx} className="indent-8 text-justify leading-[inherit]">
+                                  {para}
+                                </p>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            className="reader-prose"
+                            dangerouslySetInnerHTML={{ __html: chap.html ?? '' }}
+                          />
+                        )}
+                      </section>
+                    );
+                  })}
+
+              {/* Auto-load sentinel for large multi-hundred-chapter books */}
+              <div ref={bottomSentinelRef} aria-hidden="true" className="h-4 w-full" />
+
+              {/* Quiet End-of-Book Colophon */}
+              {parsedBook && scrollWinEnd >= parsedBook.chapters.length - 1 && (
                 <div
-                  style={{ borderColor: themeCfg.border }}
-                  className="mt-16 flex items-center justify-between border-t pt-8 text-sm"
+                  style={{ color: themeCfg.muted, borderColor: themeCfg.border }}
+                  className="font-mono-tabular mt-16 border-t pt-8 text-center text-[11.5px] tracking-widest opacity-65"
                 >
-                  <button
-                    type="button"
-                    disabled={chapterIndex <= 0}
-                    onClick={() => goToChapter(chapterIndex - 1)}
-                    style={{
-                      borderColor: themeCfg.borderStrong,
-                      backgroundColor: themeCfg.card,
-                    }}
-                    className="flex h-9 items-center gap-1.5 rounded-[7px] border px-4 text-[12.5px] font-medium transition hover:opacity-85 disabled:opacity-35"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                    <span>上一章</span>
-                  </button>
-
-                  <span
-                    style={{ color: themeCfg.muted }}
-                    className="font-mono-tabular text-[12px]"
-                  >
-                    {chapterIndex + 1} / {parsedBook.chapters.length}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={chapterIndex >= parsedBook.chapters.length - 1}
-                    onClick={() => goToChapter(chapterIndex + 1)}
-                    style={{
-                      borderColor: themeCfg.borderStrong,
-                      backgroundColor: themeCfg.card,
-                    }}
-                    className="flex h-9 items-center gap-1.5 rounded-[7px] border px-4 text-[12.5px] font-medium transition hover:opacity-85 disabled:opacity-35"
-                  >
-                    <span>下一章</span>
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
+                  — 全书完 · 共 {parsedBook.chapters.length} 节 —
                 </div>
               )}
-            </article>
+            </div>
           )
         ) : null}
       </div>
