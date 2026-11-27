@@ -950,11 +950,8 @@ export const PaperDuelCard3D: React.FC<PaperDuelCard3DProps> = ({ book, coverUrl
         onPointerCancel={handlePointerUp}
         onDoubleClick={flipCard}
         className="h-full w-full overflow-hidden cursor-grab active:cursor-grabbing"
-        title="拖拽旋转检视横向立体分区铭牌与期刊真实封面 · 双击翻转法阵卡背"
+        title="拖拽旋转检视立体文献卡牌 · 双击翻转背面"
       />
-      <div className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-300/25 bg-black/70 px-3 py-0.5 font-mono text-[10px] tracking-wider text-amber-200/85 backdrop-blur-sm">
-        拖拽检视立体悬浮标题与全息闪膜 · 双击翻面
-      </div>
     </div>
   );
 };

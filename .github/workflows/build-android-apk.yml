@@ -1,0 +1,74 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Expo 3D Reader Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Install frontend dependencies & run tests
+        run: |
+          npm ci
+          npm test
+
+      - name: Build web bundle & sync Capacitor Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build installable Android APK (Gradle)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK for easy download
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk ./Expo-3D-Reader-Android.apk
+
+      - name: Upload APK as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Expo-3D-Reader-Android-APK
+          path: ./Expo-3D-Reader-Android.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Extract latest release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          awk '/^## \[/{if (found) exit; found=1; next} found{print}' CHANGELOG.md > RELEASE_NOTES.md
+
+      - name: Attach APK & Changelog to GitHub Release (on v* tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Expo 3D Reader ${{ github.ref_name }} · 安卓客户端与全界面视觉升级"
+          body_path: ./RELEASE_NOTES.md
+          files: ./Expo-3D-Reader-Android.apk

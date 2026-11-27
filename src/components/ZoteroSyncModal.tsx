@@ -2,10 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
   FileJson,
-  FolderTree,
   Loader2,
   RefreshCw,
-  Sparkles,
+  Smartphone,
   Trash2,
   WifiOff,
   X,
@@ -14,6 +13,7 @@ import {
   parseExportedZoteroJson,
   type BridgeZoteroItemPayload,
 } from '../parsers/zoteroParser';
+import { isCapacitorNative, useIsMobileViewport } from '../utils/platform';
 
 interface ZoteroCollectionNode {
   key: string;
@@ -58,7 +58,7 @@ function buildOrderedCollections(
     const children = byParent.get(parent) ?? [];
     children.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
     for (const ch of children) {
-      const prefix = depth > 0 ? `${'　'.repeat(depth)}└ ` : '📁 ';
+      const prefix = depth > 0 ? `${'　'.repeat(depth)}└ ` : '';
       out.push({ key: ch.key, label: `${prefix}${ch.name}` });
       walk(ch.key, depth + 1);
     }
@@ -80,6 +80,7 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
     online: boolean;
     apiEnabled: boolean;
     totalItems?: number;
+    zoteroVersion?: string;
     message?: string;
   } | null>(null);
 
@@ -89,10 +90,16 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
   const [limit, setLimit] = useState<'30' | '100' | 'all'>('30');
   const [removeSamples, setRemoveSamples] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const isMobile = useIsMobileViewport(700);
+  const isMobileOrNative = isMobile || isCapacitorNative();
 
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
 
   const probeLocalZotero = useCallback(async () => {
+    if (isMobileOrNative) {
+      setStatus({ online: false, apiEnabled: false });
+      return;
+    }
     setChecking(true);
     setErrorMsg(null);
     try {
@@ -106,6 +113,7 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
         online: boolean;
         apiEnabled: boolean;
         totalItems?: number;
+        zoteroVersion?: string;
         message?: string;
       };
       setStatus(pingData);
@@ -134,6 +142,15 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
       probeLocalZotero();
     }
   }, [open, probeLocalZotero]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const activeLibrary = useMemo(
     () => libraries.find((l) => l.id === selectedLibraryId) ?? libraries[0] ?? null,
@@ -167,7 +184,7 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
       }
 
       if (payload.items.length === 0) {
-        setErrorMsg('所选分类文件夹下暂无文献条目，请切换其他分类重试');
+        setErrorMsg('所选分类下暂无文献条目，请切换其他分类重试');
         setSyncing(false);
         return;
       }
@@ -204,8 +221,18 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
   const isReady = Boolean(status?.online && status?.apiEnabled);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-amber-300/25 bg-[#0D111A] p-6 text-white shadow-2xl">
+    <div
+      className="ts-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="ts-modal max-w-lg p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="zotero-modal-title"
+      >
         <input
           ref={jsonInputRef}
           type="file"
@@ -222,90 +249,119 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
 
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/35 bg-amber-500/15 font-mono text-sm font-bold text-amber-200">
-              Z
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-amber-50">
-                同步本机 Zotero 论文库 · 铸造学术卡牌
-              </h3>
-              <p className="text-xs text-white/55">
-                只读安全连接 `127.0.0.1:23119` · 自动识别中科院分区 / JCR / CCF / IF
-              </p>
-            </div>
+          <div>
+            <h3 id="zotero-modal-title" className="text-[16px] font-semibold">
+              同步本地 Zotero 文献库
+            </h3>
+            <p style={{ color: 'var(--muted)' }} className="mt-1 text-[12.5px]">
+              只读连接本机 Zotero (127.0.0.1:23119)，自动识别中科院分区、JCR、CCF 与 IF
+            </p>
           </div>
           <button
             type="button"
+            aria-label="关闭同步弹窗"
             onClick={onClose}
-            className="rounded-lg p-1 text-white/45 hover:bg-white/10 hover:text-white"
+            className="ts-icon-btn"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Live Connection Banner */}
-        <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.04] p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-medium">
-              {checking ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
-                  <span>正在探测本机 Zotero 桌面端 (127.0.0.1:23119)...</span>
-                </>
-              ) : isReady ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  <span className="text-emerald-200">
-                    Zotero 桌面端已连接
-                    {typeof status?.totalItems === 'number' ? ` · 库内共 ${status.totalItems} 项` : ''}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="h-4 w-4 text-amber-300" />
-                  <span className="text-amber-200">
-                    {status?.online && !status?.apiEnabled
-                      ? '检测到 Zotero 已启动，需开启本地通信开关'
-                      : '未检测到运行中的 Zotero 桌面端'}
-                  </span>
-                </>
-              )}
+        {/* Live Connection Status (Desktop) vs Clean Offline Import Guide (Mobile / Android) */}
+        {isMobileOrNative ? (
+          <div
+            style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--line)' }}
+            className="mt-4 rounded-[10px] border p-3.5"
+          >
+            <div className="flex items-center gap-2 text-[12.5px] font-medium">
+              <Smartphone style={{ color: 'var(--accent)' }} className="h-4 w-4 shrink-0" />
+              <span>移动端离线导入模式</span>
+            </div>
+            <p
+              style={{ color: 'var(--muted)' }}
+              className="mt-1.5 text-[12px] leading-relaxed"
+            >
+              手机端支持导入从电脑 Zotero 导出的 CSL-JSON 文件批量铸造全息学术卡牌；若需直接阅读论文原文，可在主书架点击「导入书籍」选择手机本地 PDF 文件。
+            </p>
+          </div>
+        ) : (
+          <div
+            style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--line)' }}
+            className="mt-4 rounded-[10px] border p-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[12.5px] font-medium">
+                {checking ? (
+                  <>
+                    <Loader2 style={{ color: 'var(--muted)' }} className="h-4 w-4 animate-spin" />
+                    <span>正在检测本机 Zotero 桌面端...</span>
+                  </>
+                ) : isReady ? (
+                  <>
+                    <CheckCircle2 style={{ color: 'var(--success)' }} className="h-4 w-4" />
+                    <span>
+                      Zotero {status?.zoteroVersion ? `${status.zoteroVersion} ` : ''}已连接
+                      {typeof status?.totalItems === 'number'
+                        ? ` · 库内共 ${status.totalItems} 项`
+                        : ''}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff style={{ color: 'var(--muted)' }} className="h-4 w-4" />
+                    <span>
+                      {status?.online && !status?.apiEnabled
+                        ? 'Zotero 已启动，需开启本地通信开关'
+                        : '未检测到运行中的 Zotero 桌面端'}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={probeLocalZotero}
+                disabled={checking}
+                className="ts-btn ts-btn--secondary ts-btn--sm"
+              >
+                <RefreshCw className={`h-3 w-3 ${checking ? 'animate-spin' : ''}`} />
+                <span>重新检测</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={probeLocalZotero}
-              disabled={checking}
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-white/75 hover:border-white/30 hover:text-white disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3 w-3 ${checking ? 'animate-spin' : ''}`} />
-              <span>重新检测</span>
-            </button>
+            {!checking && !isReady && (
+              <p
+                style={{ color: 'var(--muted)' }}
+                className="mt-2 text-[12px] leading-relaxed"
+              >
+                {status?.online && !status?.apiEnabled
+                  ? '请在桌面 Zotero 打开「设置 → 高级」，勾选「允许此电脑上的其他应用程序与 Zotero 通信」后重新检测。'
+                  : '请先启动桌面端 Zotero 并开启本地通信权限，或直接点击左下角导入导出的 CSL-JSON 文件。'}
+              </p>
+            )}
           </div>
+        )}
 
-          {!checking && !isReady && (
-            <p className="mt-2 text-[11px] leading-relaxed text-white/55">
-              {status?.online && !status?.apiEnabled
-                ? '请在桌面 Zotero 顶部菜单打开「设置 → 高级」，勾选「允许此电脑上的其他应用程序与 Zotero 通信」后点击重新检测。'
-                : '请先启动桌面端 Zotero 7（并在「设置 → 高级」勾选允许本地应用程序通信），或直接点击下方按钮导入导出的 Zotero CSL-JSON 文件。'}
-            </p>
-          )}
-        </div>
-
-        {/* Collection & Limit Controls */}
-        <div className="mt-4 space-y-3.5">
+        {/* Form Controls */}
+        <div className="mt-4 space-y-4">
           {libraries.length > 1 && (
             <div>
-              <label className="mb-1 block text-xs text-white/65">选择文献库（个人库 / 群组库）</label>
+              <label
+                htmlFor="zotero-library-select"
+                style={{ color: 'var(--ink-secondary)' }}
+                className="mb-1.5 block text-[12.5px] font-medium"
+              >
+                文献库
+              </label>
               <select
+                id="zotero-library-select"
                 value={selectedLibraryId}
                 onChange={(e) => {
                   setSelectedLibraryId(e.target.value);
                   setSelectedCollectionKey('');
                 }}
                 disabled={!isReady || syncing}
-                className="w-full rounded-xl border border-white/15 bg-[#141925] px-3 py-2 text-xs text-white focus:border-amber-300/50 focus:outline-none disabled:opacity-50"
+                className="ts-select"
               >
                 {libraries.map((lib) => (
                   <option key={lib.id} value={lib.id}>
@@ -317,17 +373,21 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
           )}
 
           <div>
-            <label className="mb-1 flex items-center gap-1.5 text-xs text-white/65">
-              <FolderTree className="h-3.5 w-3.5 text-amber-300" />
-              <span>选择同步范围（指定 Zotero 分类文件夹或全库最近更新）</span>
+            <label
+              htmlFor="zotero-collection-select"
+              style={{ color: 'var(--ink-secondary)' }}
+              className="mb-1.5 block text-[12.5px] font-medium"
+            >
+              同步分类范围
             </label>
             <select
+              id="zotero-collection-select"
               value={selectedCollectionKey}
               onChange={(e) => setSelectedCollectionKey(e.target.value)}
               disabled={!isReady || syncing}
-              className="w-full rounded-xl border border-white/15 bg-[#141925] px-3 py-2 text-xs text-white focus:border-amber-300/50 focus:outline-none disabled:opacity-50"
+              className="ts-select"
             >
-              <option value="">📚 全部文献（按最近修改时间排序）</option>
+              <option value="">全部文献（按最近修改时间排序）</option>
               {orderedCollections.map((col) => (
                 <option key={col.key} value={col.key}>
                   {col.label}
@@ -337,8 +397,13 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs text-white/65">单次同步数量上限（增量合并，保留既有阅读进度）</label>
-            <div className="grid grid-cols-3 gap-2">
+            <span
+              style={{ color: 'var(--ink-secondary)' }}
+              className="mb-1.5 block text-[12.5px] font-medium"
+            >
+              单次同步上限（增量合并，保留既有阅读进度）
+            </span>
+            <div className="ts-seg grid w-full grid-cols-3" role="group" aria-label="同步数量上限">
               {(
                 [
                   { v: '30', label: '最近 30 篇' },
@@ -349,12 +414,9 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
                 <button
                   key={opt.v}
                   type="button"
+                  data-active={limit === opt.v}
                   onClick={() => setLimit(opt.v)}
-                  className={`rounded-xl border py-2 text-xs font-medium transition ${
-                    limit === opt.v
-                      ? 'border-amber-300/60 bg-amber-500/20 text-amber-100'
-                      : 'border-white/12 bg-white/[0.03] text-white/60 hover:text-white'
-                  }`}
+                  className="ts-seg__item w-full"
                 >
                   {opt.label}
                 </button>
@@ -363,32 +425,46 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
           </div>
 
           {hasSamplePapers && (
-            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs">
-              <label className="flex cursor-pointer items-center gap-2 text-white/75">
+            <div
+              style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--line)' }}
+              className="flex items-center justify-between rounded-[8px] border px-3.5 py-2.5 text-[12.5px]"
+            >
+              <label
+                style={{ color: 'var(--ink-secondary)' }}
+                className="flex cursor-pointer items-center gap-2"
+              >
                 <input
                   type="checkbox"
                   checked={removeSamples}
                   onChange={(e) => setRemoveSamples(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-amber-400"
+                  className="h-4 w-4 accent-[var(--ink)]"
                 />
-                <span>同步成功后自动移除内置的 4 张顶刊示例卡</span>
+                <span>同步成功后自动移除 4 篇内置示例文献</span>
               </label>
               <button
                 type="button"
                 onClick={async () => {
                   await onRemoveSamplePapers();
                 }}
-                className="flex shrink-0 items-center gap-1 text-[11px] text-rose-300/80 hover:text-rose-200"
+                style={{ color: 'var(--danger)' }}
+                className="flex shrink-0 items-center gap-1 text-[12px] hover:opacity-80"
               >
                 <Trash2 className="h-3 w-3" />
-                <span>立即移除示例</span>
+                <span>立即移除</span>
               </button>
             </div>
           )}
         </div>
 
         {errorMsg && (
-          <div className="mt-3 rounded-xl border border-rose-400/35 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+          <div
+            style={{
+              backgroundColor: 'var(--danger-soft)',
+              borderColor: 'var(--danger)',
+              color: 'var(--danger)',
+            }}
+            className="mt-4 rounded-[8px] border px-3.5 py-2.5 text-[12.5px]"
+          >
             {errorMsg}
           </div>
         )}
@@ -399,37 +475,30 @@ export const ZoteroSyncModal: React.FC<ZoteroSyncModalProps> = ({
             type="button"
             disabled={syncing}
             onClick={() => jsonInputRef.current?.click()}
-            className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-xs text-white/80 transition hover:border-white/30 hover:text-white disabled:opacity-50"
-            title="支持导入从 Zotero 导出的 CSL-JSON 或 API JSON 文件"
+            title="导入从 Zotero 导出的 CSL-JSON 或 API JSON 文件"
+            className="ts-btn ts-btn--secondary"
           >
-            <FileJson className="h-3.5 w-3.5 text-amber-300" />
-            <span>导入 Zotero JSON</span>
+            <FileJson className="h-3.5 w-3.5" />
+            <span>导入 JSON 文件</span>
           </button>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-white/15 px-4 py-2 text-xs text-white/70 hover:text-white"
-            >
+            <button type="button" onClick={onClose} className="ts-btn ts-btn--subtle">
               取消
             </button>
             <button
               type="button"
               disabled={!isReady || syncing}
               onClick={handleRunSync}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-lg transition hover:brightness-105 disabled:opacity-40"
+              className="ts-btn ts-btn--primary"
             >
               {syncing ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>正在铸造卡牌...</span>
+                  <span>正在同步...</span>
                 </>
               ) : (
-                <>
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>开始增量同步</span>
-                </>
+                <span>开始增量同步</span>
               )}
             </button>
           </div>

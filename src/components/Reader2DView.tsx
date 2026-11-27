@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -11,6 +12,8 @@ import {
   Minus,
   MoveVertical,
   Plus,
+  RotateCcw,
+  Search,
   Settings2,
   X,
 } from 'lucide-react';
@@ -21,6 +24,7 @@ import type {
   PageTurnMode,
   ParsedBook,
   ParsedChapter,
+  ReaderFontFamily,
   ReaderPreferences,
   ReaderTheme,
 } from '../types';
@@ -32,52 +36,131 @@ import { storage } from '../storage/storageAdapter';
 interface Reader2DViewProps {
   book: BookMeta;
   prefs: ReaderPreferences;
+  backHandlerRef?: React.MutableRefObject<(() => boolean) | null>;
   onChangePrefs: (patch: Partial<ReaderPreferences>) => void;
   onUpdateProgress: (bookId: string, progress: BookProgress) => void;
   onCacheRemotePdf?: (bookId: string, pdfBlob: Blob) => void;
   onBackToShelf: () => void;
 }
 
-const THEME_STYLES: Record<
-  ReaderTheme,
-  {
-    pageBg: string;
-    headerBg: string;
-    drawerBg: string;
-    text: string;
-    muted: string;
-    border: string;
-    cardBg: string;
-  }
-> = {
+interface ReaderThemeTokens {
+  label: string;
+  subtitle: string;
+  bg: string;
+  header: string;
+  drawer: string;
+  card: string;
+  elevated: string;
+  ink: string;
+  inkSecondary: string;
+  muted: string;
+  border: string;
+  borderStrong: string;
+  accent: string;
+  accentSoft: string;
+  activeSegBg: string;
+  activeSegInk: string;
+  codeBg: string;
+  codeInk: string;
+  swatchBorder: string;
+}
+
+const THEME_CONFIG: Record<ReaderTheme, ReaderThemeTokens> = {
   light: {
-    pageBg: 'bg-[#FAF9F5]',
-    headerBg: 'bg-[#FAF9F5]/92',
-    drawerBg: 'bg-[#FFFFFF]',
-    text: 'text-[#1D2025]',
-    muted: 'text-[#646B75]',
-    border: 'border-black/10',
-    cardBg: 'bg-black/[0.04]',
+    label: '素宣',
+    subtitle: '温润棉宣',
+    bg: '#FBF9F4',
+    header: 'rgba(251, 249, 244, 0.92)',
+    drawer: '#FFFFFF',
+    card: 'rgba(28, 25, 23, 0.045)',
+    elevated: 'rgba(28, 25, 23, 0.085)',
+    ink: '#1C1917',
+    inkSecondary: '#44403C',
+    muted: '#78716C',
+    border: 'rgba(28, 25, 23, 0.095)',
+    borderStrong: 'rgba(28, 25, 23, 0.18)',
+    accent: '#9A5226',
+    accentSoft: 'rgba(154, 82, 38, 0.1)',
+    activeSegBg: '#1C1917',
+    activeSegInk: '#FBF9F4',
+    codeBg: '#F2EFE8',
+    codeInk: '#292524',
+    swatchBorder: 'rgba(28, 25, 23, 0.2)',
   },
   sepia: {
-    pageBg: 'bg-[#F3EAD8]',
-    headerBg: 'bg-[#F3EAD8]/92',
-    drawerBg: 'bg-[#F8F1E3]',
-    text: 'text-[#382E22]',
-    muted: 'text-[#786855]',
-    border: 'border-[#382E22]/12',
-    cardBg: 'bg-[#382E22]/[0.06]',
+    label: '羊皮',
+    subtitle: '复古手稿',
+    bg: '#F3EAD8',
+    header: 'rgba(243, 234, 216, 0.92)',
+    drawer: '#F9F3E6',
+    card: 'rgba(46, 35, 24, 0.055)',
+    elevated: 'rgba(46, 35, 24, 0.1)',
+    ink: '#2B2118',
+    inkSecondary: '#4E3E2E',
+    muted: '#7A6855',
+    border: 'rgba(46, 35, 24, 0.115)',
+    borderStrong: 'rgba(46, 35, 24, 0.22)',
+    accent: '#A65E2E',
+    accentSoft: 'rgba(166, 94, 46, 0.13)',
+    activeSegBg: '#2B2118',
+    activeSegInk: '#F9F3E6',
+    codeBg: '#EAE0CC',
+    codeInk: '#2B2118',
+    swatchBorder: 'rgba(46, 35, 24, 0.24)',
+  },
+  sage: {
+    label: '青茗',
+    subtitle: '松烟护眼',
+    bg: '#E8EFEA',
+    header: 'rgba(232, 239, 234, 0.92)',
+    drawer: '#F1F6F2',
+    card: 'rgba(24, 42, 34, 0.055)',
+    elevated: 'rgba(24, 42, 34, 0.1)',
+    ink: '#1A2821',
+    inkSecondary: '#364B40',
+    muted: '#5E7468',
+    border: 'rgba(24, 42, 34, 0.11)',
+    borderStrong: 'rgba(24, 42, 34, 0.2)',
+    accent: '#276B53',
+    accentSoft: 'rgba(39, 107, 83, 0.12)',
+    activeSegBg: '#1D3128',
+    activeSegInk: '#F1F6F2',
+    codeBg: '#DCE6DF',
+    codeInk: '#1A2821',
+    swatchBorder: 'rgba(24, 42, 34, 0.22)',
   },
   dark: {
-    pageBg: 'bg-[#13161B]',
-    headerBg: 'bg-[#13161B]/92',
-    drawerBg: 'bg-[#191D24]',
-    text: 'text-[#DCE1E8]',
-    muted: 'text-[#8B94A3]',
-    border: 'border-white/10',
-    cardBg: 'bg-white/[0.06]',
+    label: '玄墨',
+    subtitle: '低眩暗夜',
+    bg: '#141619',
+    header: 'rgba(20, 22, 25, 0.92)',
+    drawer: '#1B1E23',
+    card: 'rgba(255, 250, 240, 0.055)',
+    elevated: 'rgba(255, 250, 240, 0.1)',
+    ink: '#DFDCD5',
+    inkSecondary: '#B5B1A8',
+    muted: '#858179',
+    border: 'rgba(255, 250, 240, 0.095)',
+    borderStrong: 'rgba(255, 250, 240, 0.18)',
+    accent: '#DCA66E',
+    accentSoft: 'rgba(220, 166, 110, 0.15)',
+    activeSegBg: '#EAE6DF',
+    activeSegInk: '#141619',
+    codeBg: '#0E1013',
+    codeInk: '#E2DFD7',
+    swatchBorder: 'rgba(255, 250, 240, 0.24)',
   },
 };
+
+const FONT_FAMILY_OPTIONS: {
+  key: ReaderFontFamily;
+  label: string;
+  sampleClass: string;
+}[] = [
+  { key: 'serif', label: '书卷衬线', sampleClass: 'reader-font-serif' },
+  { key: 'sans', label: '清朗黑体', sampleClass: 'reader-font-sans' },
+  { key: 'kai', label: '温润楷书', sampleClass: 'reader-font-kai' },
+];
 
 const PAGE_TURN_OPTIONS: {
   key: PageTurnMode;
@@ -103,7 +186,7 @@ interface PdfContinuousPageSlotProps {
 
 /**
  * Lazy-rendered PDF page slot for continuous vertical scrolling mode (`scroll`).
- * Uses IntersectionObserver so even a 300-page PDF stays light in GPU memory!
+ * Uses IntersectionObserver so even a 300-page PDF stays light in GPU memory.
  */
 const PdfContinuousPageSlot: React.FC<PdfContinuousPageSlotProps> = React.memo(
   ({ pdf, pageNumber, pdfScale, containerWidth, invertDark, registerEl }) => {
@@ -193,7 +276,7 @@ const PdfContinuousPageSlot: React.FC<PdfContinuousPageSlotProps> = React.memo(
         >
           {inView && <canvas ref={canvasRef} className="block max-w-full" />}
         </div>
-        <span className="mt-2 font-mono text-[11px] opacity-45">
+        <span className="font-mono-tabular mt-2 text-[11px] opacity-45">
           Page {pageNumber}
         </span>
       </div>
@@ -204,6 +287,7 @@ const PdfContinuousPageSlot: React.FC<PdfContinuousPageSlotProps> = React.memo(
 export const Reader2DView: React.FC<Reader2DViewProps> = ({
   book,
   prefs,
+  backHandlerRef,
   onChangePrefs,
   onUpdateProgress,
   onCacheRemotePdf,
@@ -247,9 +331,11 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
   });
   const wheelCooldownRef = useRef(0);
 
-  // UI Drawers
+  // UI Drawers & TOC Search
   const [tocOpen, setTocOpen] = useState(false);
+  const [tocQuery, setTocQuery] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const activeTocItemRef = useRef<HTMLButtonElement | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollRatioRef = useRef<number | null>(book.progress.scrollRatio || 0);
@@ -257,9 +343,44 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
   const saveTimerRef = useRef<number | null>(null);
 
   const pageTurnMode: PageTurnMode = prefs.pageTurnMode || 'scroll';
+  const fontFamily: ReaderFontFamily = prefs.fontFamily || 'serif';
+  const fontFamilyClass =
+    fontFamily === 'sans'
+      ? 'reader-font-sans'
+      : fontFamily === 'kai'
+        ? 'reader-font-kai'
+        : 'reader-font-serif';
   const isPaginatedMode = pageTurnMode === 'slide' || pageTurnMode === 'flip';
-  const themeStyle = THEME_STYLES[prefs.theme];
+  const themeCfg = THEME_CONFIG[prefs.theme] ?? THEME_CONFIG.light;
   const isPaper = isZoteroPaper(book) && Boolean(book.zotero);
+
+  // Auto-scroll active chapter into view when opening the TOC drawer
+  useEffect(() => {
+    if (!tocOpen) return;
+    const raf = requestAnimationFrame(() => {
+      activeTocItemRef.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [tocOpen]);
+
+  // Register Android Back handler so open TOC / Settings drawers close before exiting Reader
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (tocOpen) {
+        setTocOpen(false);
+        return true;
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, tocOpen, settingsOpen]);
 
   useEffect(() => {
     return () => {
@@ -419,7 +540,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id]);
 
-  // Compute CSS multi-column page count whenever chapter, typography, or stage size changes
+  // Compute CSS multi-column page count whenever chapter, typography, font family, or stage size changes
   useEffect(() => {
     if (!isPaginatedMode || book.format === 'pdf' || loading) return;
     const colsEl = paginatedColsRef.current;
@@ -427,7 +548,10 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
 
     const recalcPages = () => {
       const stride = stageBox.w + COLUMN_GAP;
-      const rawTotal = Math.max(1, Math.round((colsEl.scrollWidth + COLUMN_GAP) / Math.max(1, stride)));
+      const rawTotal = Math.max(
+        1,
+        Math.round((colsEl.scrollWidth + COLUMN_GAP) / Math.max(1, stride))
+      );
       setTotalSubPages(rawTotal);
 
       if (pendingJumpLastSubPageRef.current) {
@@ -456,6 +580,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     stageBox.h,
     prefs.fontSize,
     prefs.lineHeight,
+    fontFamily,
   ]);
 
   // Restore scroll position in `scroll` mode for EPUB / TXT / MD
@@ -555,7 +680,9 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     const totalChapters = Math.max(1, parsedBook.chapters.length);
     const pct = Math.min(
       100,
-      Math.round(((chapterIndex + (subPageIdx + 1) / Math.max(1, totalSubPages)) / totalChapters) * 100)
+      Math.round(
+        ((chapterIndex + (subPageIdx + 1) / Math.max(1, totalSubPages)) / totalChapters) * 100
+      )
     );
     onUpdateProgress(book.id, {
       percentage: pct,
@@ -581,7 +708,6 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     if (!el || isPaginatedMode) return;
 
     if (book.format === 'pdf') {
-      // Detect which PDF page is closest to the viewport reading line
       const viewportMid = el.getBoundingClientRect().top + el.clientHeight * 0.38;
       let bestPage = pdfPage;
       let bestDist = Infinity;
@@ -670,7 +796,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     [pdfTotalPages, pdfPage, isPaginatedMode, triggerFlipAnim]
   );
 
-  // Unified Previous / Next Page Stepper for `slide` & `flip` modes!
+  // Unified Previous / Next Page Stepper for `slide` & `flip` modes
   const stepPage = useCallback(
     (delta: 1 | -1) => {
       const dir = delta > 0 ? 'next' : 'prev';
@@ -714,10 +840,8 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
   // Pointer / Touch Horizontal Swipe Handlers (`slide` & `flip` modes)
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isPaginatedMode) return;
-    // Ignore clicks on buttons or links
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, input, select')) return;
-    // Do not hijack text selection if user double-clicks; only track primary pointer
     if (e.button !== 0) return;
 
     swipeStartRef.current = { x: e.clientX, y: e.clientY, active: true };
@@ -763,7 +887,6 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
       return;
     }
 
-    // Tap left 18% or right 18% margin to turn page cleanly (provided user didn't select text)
     if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
       const sel = window.getSelection()?.toString() || '';
       if (sel.length > 0) return;
@@ -777,7 +900,6 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
     }
   };
 
-  // Trackpad / Mouse Wheel Page Turning in `slide` & `flip` modes (1 clean page per gesture!)
   const handlePaginatedWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (!isPaginatedMode) return;
     const primaryDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -870,56 +992,109 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
             (subPageIdx < totalSubPages - 1 || chapterIndex < parsedBook.chapters.length - 1)
         );
 
+  const liveProgressPct =
+    book.format === 'pdf'
+      ? Math.min(100, Math.round((pdfPage / Math.max(1, pdfTotalPages)) * 100))
+      : Math.min(100, Math.max(0, Math.round(book.progress.percentage)));
+
+  const filteredTocItems = useMemo(() => {
+    const q = tocQuery.trim().toLowerCase();
+    return tocChapters
+      .map((ch, idx) => ({ ch, idx }))
+      .filter(({ ch }) => !q || ch.title.toLowerCase().includes(q));
+  }, [tocChapters, tocQuery]);
+
+  const readerRootVars = {
+    '--reader-bg': themeCfg.bg,
+    '--reader-ink': themeCfg.ink,
+    '--reader-ink-secondary': themeCfg.inkSecondary,
+    '--reader-muted': themeCfg.muted,
+    '--reader-border': themeCfg.border,
+    '--reader-border-strong': themeCfg.borderStrong,
+    '--reader-card': themeCfg.card,
+    '--reader-accent': themeCfg.accent,
+    '--reader-accent-soft': themeCfg.accentSoft,
+    '--reader-code-bg': themeCfg.codeBg,
+    '--reader-code-ink': themeCfg.codeInk,
+    backgroundColor: themeCfg.bg,
+    color: themeCfg.ink,
+  } as React.CSSProperties;
+
   return (
     <div
-      className={`relative flex h-screen w-screen flex-col ${themeStyle.pageBg} ${themeStyle.text} transition-colors duration-200`}
+      style={readerRootVars}
+      className="safe-top safe-bottom relative flex h-[100dvh] w-screen flex-col transition-colors duration-200"
     >
-      {/* Clean Top Bar */}
+      {/* Curatorial Reading Header with Live Progress Hairline */}
       <header
-        className={`z-30 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-md sm:px-6 ${themeStyle.headerBg} ${themeStyle.border}`}
+        style={{
+          backgroundColor: themeCfg.header,
+          borderColor: themeCfg.border,
+        }}
+        className="relative z-30 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-md sm:px-6"
       >
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={onBackToShelf}
-            className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition hover:opacity-80 ${themeStyle.border} ${themeStyle.cardBg}`}
+            style={{
+              borderColor: themeCfg.borderStrong,
+              backgroundColor: themeCfg.card,
+              color: themeCfg.ink,
+            }}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border px-3 text-[12.5px] font-medium transition hover:opacity-85"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{isPaper ? '返回论文专架' : '返回书架'}</span>
+            <span>{isPaper ? '返回文献架' : '返回书架'}</span>
           </button>
 
+          <div
+            style={{ backgroundColor: themeCfg.borderStrong }}
+            className="hidden h-4 w-px sm:block"
+          />
+
           <div className="min-w-0">
-            <h1 className="font-editorial truncate text-sm font-bold tracking-wide">{book.title}</h1>
-            <p className={`truncate text-[11px] ${themeStyle.muted}`}>
+            <h1 className="font-editorial truncate text-[15px] font-semibold tracking-[0.01em]">
+              {book.title}
+            </h1>
+            <p
+              style={{ color: themeCfg.muted }}
+              className="font-mono-tabular truncate text-[11px]"
+            >
               {book.format === 'pdf'
                 ? `第 ${pdfPage} / ${pdfTotalPages} 页${isPaper && book.zotero?.publicationTitle ? ` · ${book.zotero.publicationTitle}` : ''}`
-                : `${currentChapter?.title || book.author}${isPaginatedMode ? ` · 本节 ${subPageIdx + 1}/${totalSubPages} 页` : ''}`}
+                : `${currentChapter?.title || book.author}${isPaginatedMode ? ` · 本节 ${subPageIdx + 1}/${totalSubPages} 页` : ` · ${liveProgressPct}%`}`}
             </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {/* Quick Page-Turn Mode Segmented Switcher (`上下滚动` / `左右滑动` / `仿真翻页`) */}
+          {/* Unified Segmented Page-Turn Switcher */}
           <div
-            className={`hidden items-center rounded-full border p-0.5 md:flex ${themeStyle.border} ${themeStyle.cardBg}`}
+            style={{
+              borderColor: themeCfg.border,
+              backgroundColor: themeCfg.card,
+            }}
+            className="hidden items-center gap-0.5 rounded-[7px] border p-0.5 md:flex"
             role="group"
             aria-label="翻页方式切换"
           >
-            {PAGE_TURN_OPTIONS.map(({ key, label, icon: Icon }) => {
+            {PAGE_TURN_OPTIONS.map(({ key, shortLabel, icon: Icon }) => {
               const active = pageTurnMode === key;
               return (
                 <button
                   key={key}
                   type="button"
                   onClick={() => onChangePrefs({ pageTurnMode: key })}
-                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                  style={
                     active
-                      ? 'bg-sky-500 text-white shadow-sm'
-                      : 'opacity-70 hover:opacity-100'
-                  }`}
+                      ? { backgroundColor: themeCfg.activeSegBg, color: themeCfg.activeSegInk }
+                      : { color: themeCfg.muted }
+                  }
+                  className="flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] font-medium transition hover:opacity-100"
                 >
-                  <Icon className="h-3 w-3" />
-                  <span>{label}</span>
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{shortLabel}</span>
                 </button>
               );
             })}
@@ -930,23 +1105,40 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
               type="button"
               onClick={handleOpenInZotero}
               title={`唤醒桌面端 Zotero 并同步打开第 ${pdfPage} 页`}
-              className="flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/25 dark:text-amber-200"
+              style={{
+                borderColor: themeCfg.borderStrong,
+                backgroundColor: themeCfg.card,
+                color: themeCfg.ink,
+              }}
+              className="flex h-8 items-center gap-1.5 rounded-[7px] border px-3 text-[12.5px] font-medium transition hover:opacity-85"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">在 Zotero 中打开 (P.{pdfPage})</span>
+              <span className="hidden sm:inline">Zotero 打开 (P.{pdfPage})</span>
               <span className="sm:hidden">Zotero</span>
             </button>
           )}
 
           <button
             type="button"
+            aria-expanded={tocOpen}
             onClick={() => {
               setTocOpen((v) => !v);
               setSettingsOpen(false);
             }}
-            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${themeStyle.border} ${
-              tocOpen ? 'ring-2 ring-sky-500/40' : ''
-            } ${themeStyle.cardBg}`}
+            style={
+              tocOpen
+                ? {
+                    backgroundColor: themeCfg.activeSegBg,
+                    color: themeCfg.activeSegInk,
+                    borderColor: themeCfg.activeSegBg,
+                  }
+                : {
+                    borderColor: themeCfg.borderStrong,
+                    backgroundColor: themeCfg.card,
+                    color: themeCfg.ink,
+                  }
+            }
+            className="flex h-8 items-center gap-1.5 rounded-[7px] border px-3 text-[12.5px] font-medium transition hover:opacity-90"
           >
             <List className="h-3.5 w-3.5" />
             <span>目录</span>
@@ -954,263 +1146,561 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
 
           <button
             type="button"
+            aria-expanded={settingsOpen}
             onClick={() => {
               setSettingsOpen((v) => !v);
               setTocOpen(false);
             }}
-            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${themeStyle.border} ${
-              settingsOpen ? 'ring-2 ring-sky-500/40' : ''
-            } ${themeStyle.cardBg}`}
+            style={
+              settingsOpen
+                ? {
+                    backgroundColor: themeCfg.activeSegBg,
+                    color: themeCfg.activeSegInk,
+                    borderColor: themeCfg.activeSegBg,
+                  }
+                : {
+                    borderColor: themeCfg.borderStrong,
+                    backgroundColor: themeCfg.card,
+                    color: themeCfg.ink,
+                  }
+            }
+            className="flex h-8 items-center gap-1.5 rounded-[7px] border px-3 text-[12.5px] font-medium transition hover:opacity-90"
           >
             <Settings2 className="h-3.5 w-3.5" />
-            <span>阅读设置</span>
+            <span>排版</span>
           </button>
+        </div>
+
+        {/* Peripheral Reading Progress Hairline */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] overflow-hidden"
+        >
+          <div
+            style={{
+              width: `${liveProgressPct}%`,
+              backgroundColor: themeCfg.accent,
+            }}
+            className="h-full transition-all duration-300"
+          />
         </div>
       </header>
 
-      {/* TOC Left Slide-Out Drawer */}
+      {/* TOC Left Slide-Out Curatorial Drawer */}
       {tocOpen && (
         <div className="fixed inset-0 z-40 flex">
           <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-black/40 backdrop-blur-[2px]"
             onClick={() => setTocOpen(false)}
           />
           <aside
-            className={`relative z-10 flex h-full w-80 max-w-[85vw] flex-col border-r shadow-2xl ${themeStyle.drawerBg} ${themeStyle.border}`}
+            style={{
+              backgroundColor: themeCfg.drawer,
+              borderColor: themeCfg.borderStrong,
+              color: themeCfg.ink,
+            }}
+            className="ts-drawer-left relative z-10 flex h-full w-84 max-w-[86vw] flex-col border-r shadow-2xl"
           >
-            <div className={`flex items-center justify-between border-b px-5 py-4 ${themeStyle.border}`}>
-              <div>
-                <h2 className="text-sm font-bold">章节目录</h2>
-                <p className={`text-[11px] ${themeStyle.muted}`}>共 {tocChapters.length} 项</p>
+            {/* Drawer Header with Book Summary & Progress */}
+            <div
+              style={{ borderColor: themeCfg.border }}
+              className="space-y-3 border-b px-5 py-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[14px] font-semibold">章节目录</h2>
+                    <span
+                      style={{
+                        backgroundColor: themeCfg.accentSoft,
+                        color: themeCfg.accent,
+                      }}
+                      className="font-mono-tabular rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                    >
+                      {liveProgressPct}%
+                    </span>
+                  </div>
+                  <p
+                    style={{ color: themeCfg.muted }}
+                    className="font-mono-tabular mt-0.5 truncate text-[11px]"
+                  >
+                    共 {tocChapters.length} 节 · {book.author}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="关闭目录"
+                  onClick={() => setTocOpen(false)}
+                  style={{ color: themeCfg.muted }}
+                  className="rounded-[6px] p-1.5 transition hover:opacity-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setTocOpen(false)}
-                className="rounded-lg p-1 opacity-60 hover:opacity-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
+
+              {/* Quick Chapter Search for Multi-Chapter Books */}
+              {tocChapters.length > 6 && (
+                <div className="relative flex items-center">
+                  <Search
+                    style={{ color: themeCfg.muted }}
+                    className="pointer-events-none absolute left-2.5 h-3.5 w-3.5"
+                  />
+                  <input
+                    type="search"
+                    value={tocQuery}
+                    onChange={(e) => setTocQuery(e.target.value)}
+                    placeholder="检索章节标题..."
+                    style={{
+                      backgroundColor: themeCfg.card,
+                      borderColor: themeCfg.borderStrong,
+                      color: themeCfg.ink,
+                    }}
+                    className="h-8 w-full rounded-[6px] border pl-8 pr-7 text-[12px] outline-none"
+                  />
+                  {tocQuery && (
+                    <button
+                      type="button"
+                      aria-label="清空检索"
+                      onClick={() => setTocQuery('')}
+                      style={{ color: themeCfg.muted }}
+                      className="absolute right-2"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
+            {/* Chapter List */}
             <div className="flex-1 overflow-y-auto p-3">
-              {tocChapters.map((ch, idx) => {
-                const isActive =
-                  book.format === 'pdf' ? ch.pdfPage === pdfPage : idx === chapterIndex;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => {
-                      if (book.format === 'pdf' && ch.pdfPage) {
-                        jumpToPdfPage(ch.pdfPage);
-                      } else {
-                        goToChapter(idx, false);
-                      }
-                      setTocOpen(false);
-                    }}
-                    style={{ paddingLeft: `${(ch.level - 1) * 14 + 12}px` }}
-                    className={`mb-0.5 flex w-full items-center justify-between rounded-lg py-2.5 pr-3 text-left text-xs transition ${
-                      isActive ? `${themeStyle.cardBg} font-semibold` : 'opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <span className="truncate">{ch.title}</span>
-                    {ch.pdfPage && (
-                      <span className={`ml-2 shrink-0 font-mono text-[10px] ${themeStyle.muted}`}>
-                        P.{ch.pdfPage}
+              {filteredTocItems.length === 0 ? (
+                <div
+                  style={{ color: themeCfg.muted }}
+                  className="py-10 text-center text-[12.5px]"
+                >
+                  未找到匹配的章节
+                </div>
+              ) : (
+                filteredTocItems.map(({ ch, idx }) => {
+                  const isActive =
+                    book.format === 'pdf' ? ch.pdfPage === pdfPage : idx === chapterIndex;
+                  return (
+                    <button
+                      key={ch.id}
+                      ref={isActive ? activeTocItemRef : undefined}
+                      type="button"
+                      onClick={() => {
+                        if (book.format === 'pdf' && ch.pdfPage) {
+                          jumpToPdfPage(ch.pdfPage);
+                        } else {
+                          goToChapter(idx, false);
+                        }
+                        setTocOpen(false);
+                      }}
+                      style={{
+                        paddingLeft: `${(ch.level - 1) * 14 + 12}px`,
+                        backgroundColor: isActive ? themeCfg.accentSoft : 'transparent',
+                        color: isActive ? themeCfg.ink : themeCfg.inkSecondary,
+                      }}
+                      className={`relative mb-0.5 flex w-full items-center justify-between gap-2 rounded-[7px] py-2.5 pr-3 text-left text-[13px] transition ${
+                        isActive ? 'font-semibold' : 'hover:opacity-100'
+                      }`}
+                    >
+                      {isActive && (
+                        <span
+                          style={{ backgroundColor: themeCfg.accent }}
+                          className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-full"
+                        />
+                      )}
+                      <span className="flex min-w-0 items-baseline gap-2">
+                        <span
+                          style={{ color: isActive ? themeCfg.accent : themeCfg.muted }}
+                          className="font-mono-tabular shrink-0 text-[10.5px]"
+                        >
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className="truncate">{ch.title}</span>
                       </span>
-                    )}
-                  </button>
-                );
-              })}
+                      {ch.pdfPage && (
+                        <span
+                          style={{ color: themeCfg.muted }}
+                          className="font-mono-tabular shrink-0 text-[11px]"
+                        >
+                          P.{ch.pdfPage}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
             </div>
           </aside>
         </div>
       )}
 
-      {/* Typography, Page-Turn Mode & Theme Settings Popover */}
+      {/* Typography, Font Family, Page-Turn Mode & Paper Palette Inspector */}
       {settingsOpen && (
-        <div
-          className={`fixed right-4 top-16 z-40 w-80 rounded-2xl border p-5 shadow-2xl ${themeStyle.drawerBg} ${themeStyle.border}`}
-        >
-          <div className="mb-4 flex items-center justify-between">
-            <span className="text-xs font-bold tracking-wide">阅读偏好设置</span>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(false)}
-              className="rounded p-0.5 opacity-60 hover:opacity-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Page-Turn Mode Selector */}
-          <div className="mb-4">
-            <div className={`mb-2 text-[11px] ${themeStyle.muted}`}>
-              翻页交互方式（支持拖拽滑动 / 滚轮 / 点击两侧）
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {PAGE_TURN_OPTIONS.map(({ key, label, icon: Icon }) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => onChangePrefs({ pageTurnMode: key })}
-                  className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-medium transition ${themeStyle.border} ${
-                    pageTurnMode === key
-                      ? 'ring-2 ring-sky-500 font-semibold'
-                      : `${themeStyle.cardBg} opacity-80 hover:opacity-100`
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Reading Theme */}
-          <div className="mb-4">
-            <div className={`mb-2 text-[11px] ${themeStyle.muted}`}>背景主题</div>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { key: 'light', label: '亮白', sample: 'bg-[#FAF9F5] text-[#1D2025] border-black/15' },
-                  { key: 'sepia', label: '暖纸', sample: 'bg-[#F3EAD8] text-[#382E22] border-[#382E22]/20' },
-                  { key: 'dark', label: '暗夜', sample: 'bg-[#13161B] text-[#DCE1E8] border-white/20' },
-                ] as { key: ReaderTheme; label: string; sample: string }[]
-              ).map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => onChangePrefs({ theme: t.key })}
-                  className={`rounded-xl border py-2 text-xs font-medium transition ${t.sample} ${
-                    prefs.theme === t.key ? 'ring-2 ring-sky-500' : 'opacity-80 hover:opacity-100'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {book.format === 'pdf' ? (
-            <div className="space-y-4">
+        <>
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-30"
+            onClick={() => setSettingsOpen(false)}
+          />
+          <div
+            style={{
+              backgroundColor: themeCfg.drawer,
+              borderColor: themeCfg.borderStrong,
+              color: themeCfg.ink,
+            }}
+            className="ts-popover-enter safe-bottom fixed z-40 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-[14px] border p-5 shadow-2xl max-sm:inset-x-3 max-sm:bottom-3 sm:right-4 sm:top-16 sm:w-[336px]"
+          >
+            <div className="mb-4 flex items-center justify-between">
               <div>
-                <div className={`mb-2 flex justify-between text-[11px] ${themeStyle.muted}`}>
-                  <span>页面缩放</span>
-                  <span className="font-mono">{Math.round(pdfScale * 100)}%</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPdfScale((s) => Math.max(0.6, Number((s - 0.15).toFixed(2))))}
-                    className={`flex h-9 flex-1 items-center justify-center rounded-xl border ${themeStyle.border} ${themeStyle.cardBg}`}
-                  >
-                    <Minus className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPdfScale(1.0)}
-                    className={`h-9 rounded-xl border px-3 font-mono text-xs ${themeStyle.border} ${themeStyle.cardBg}`}
-                  >
-                    100%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPdfScale((s) => Math.min(2.4, Number((s + 0.15).toFixed(2))))}
-                    className={`flex h-9 flex-1 items-center justify-center rounded-xl border ${themeStyle.border} ${themeStyle.cardBg}`}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </div>
+                <span className="text-[13.5px] font-semibold">阅读排版与护眼配色</span>
+                <p style={{ color: themeCfg.muted }} className="text-[11px]">
+                  实时保存阅读偏好
+                </p>
               </div>
-
-              {prefs.theme === 'dark' && (
-                <label className="flex cursor-pointer items-center justify-between text-xs">
-                  <span>PDF 暗夜智能反色护眼</span>
-                  <input
-                    type="checkbox"
-                    checked={prefs.pdfInvertDark}
-                    onChange={(e) => onChangePrefs({ pdfInvertDark: e.target.checked })}
-                    className="h-4 w-4 accent-sky-500"
-                  />
-                </label>
-              )}
+              <button
+                type="button"
+                aria-label="关闭排版设置"
+                onClick={() => setSettingsOpen(false)}
+                style={{ color: themeCfg.muted }}
+                className="rounded-[6px] p-1 transition hover:opacity-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-          ) : (
-            <div className="space-y-4">
-              <div>
-                <div className={`mb-2 flex justify-between text-[11px] ${themeStyle.muted}`}>
-                  <span>正文字号</span>
-                  <span className="font-mono">{prefs.fontSize}px</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onChangePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) })}
-                    className={`flex h-9 flex-1 items-center justify-center rounded-xl border text-xs font-semibold ${themeStyle.border} ${themeStyle.cardBg}`}
-                  >
-                    A-
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangePrefs({ fontSize: Math.min(28, prefs.fontSize + 1) })}
-                    className={`flex h-9 flex-1 items-center justify-center rounded-xl border text-xs font-semibold ${themeStyle.border} ${themeStyle.cardBg}`}
-                  >
-                    A+
-                  </button>
-                </div>
-              </div>
 
-              <div>
-                <div className={`mb-2 text-[11px] ${themeStyle.muted}`}>行距舒适度</div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { v: 1.6, label: '紧凑' },
-                    { v: 1.85, label: '标准' },
-                    { v: 2.15, label: '宽松' },
-                  ].map((item) => (
+            {/* 1. Paper Color Swatches (4 Curated Themes) */}
+            <div className="mb-4">
+              <div style={{ color: themeCfg.muted }} className="mb-2 text-[11.5px] font-medium">
+                纸张底色
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {(Object.keys(THEME_CONFIG) as ReaderTheme[]).map((tKey) => {
+                  const item = THEME_CONFIG[tKey];
+                  const active = prefs.theme === tKey;
+                  return (
                     <button
-                      key={item.v}
+                      key={tKey}
                       type="button"
-                      onClick={() => onChangePrefs({ lineHeight: item.v })}
-                      className={`rounded-xl border py-1.5 text-xs ${themeStyle.border} ${
-                        Math.abs(prefs.lineHeight - item.v) < 0.05
-                          ? 'ring-2 ring-sky-500 font-semibold'
-                          : themeStyle.cardBg
-                      }`}
+                      onClick={() => onChangePrefs({ theme: tKey })}
+                      style={{
+                        backgroundColor: item.bg,
+                        color: item.ink,
+                        borderColor: active ? item.accent : item.swatchBorder,
+                        boxShadow: active ? `0 0 0 2px ${item.accentSoft}` : 'none',
+                      }}
+                      className="relative flex flex-col items-center justify-center gap-0.5 rounded-[8px] border py-2 transition"
                     >
-                      {item.label}
+                      {active && (
+                        <span
+                          style={{ backgroundColor: item.accent, color: '#fff' }}
+                          className="absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full"
+                        >
+                          <Check className="h-2.5 w-2.5" />
+                        </span>
+                      )}
+                      <span className="font-editorial text-[14px] font-semibold leading-none">
+                        Aa
+                      </span>
+                      <span className="text-[11px] font-medium">{item.label}</span>
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className={`mb-2 text-[11px] ${themeStyle.muted}`}>版心宽度</div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { v: 660, label: '窄栏' },
-                    { v: 780, label: '适中' },
-                    { v: 940, label: '宽屏' },
-                  ].map((item) => (
-                    <button
-                      key={item.v}
-                      type="button"
-                      onClick={() => onChangePrefs({ maxWidth: item.v })}
-                      className={`rounded-xl border py-1.5 text-xs ${themeStyle.border} ${
-                        prefs.maxWidth === item.v
-                          ? 'ring-2 ring-sky-500 font-semibold'
-                          : themeStyle.cardBg
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
             </div>
-          )}
-        </div>
+
+            {/* 2. Page-Turn Mode Selector */}
+            <div className="mb-4">
+              <div style={{ color: themeCfg.muted }} className="mb-2 text-[11.5px] font-medium">
+                翻页交互
+              </div>
+              <div
+                style={{
+                  borderColor: themeCfg.border,
+                  backgroundColor: themeCfg.card,
+                }}
+                className="grid grid-cols-3 gap-1 rounded-[8px] border p-1"
+              >
+                {PAGE_TURN_OPTIONS.map(({ key, shortLabel, icon: Icon }) => {
+                  const active = pageTurnMode === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => onChangePrefs({ pageTurnMode: key })}
+                      style={
+                        active
+                          ? { backgroundColor: themeCfg.activeSegBg, color: themeCfg.activeSegInk }
+                          : { color: themeCfg.inkSecondary }
+                      }
+                      className="flex h-8 items-center justify-center gap-1 rounded-[6px] text-[12px] font-medium transition"
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {book.format === 'pdf' ? (
+              <div className="space-y-4">
+                <div>
+                  <div
+                    style={{ color: themeCfg.muted }}
+                    className="mb-2 flex justify-between text-[11.5px] font-medium"
+                  >
+                    <span>页面缩放</span>
+                    <span style={{ color: themeCfg.ink }} className="font-mono-tabular font-semibold">
+                      {Math.round(pdfScale * 100)}%
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="缩小页面"
+                      onClick={() =>
+                        setPdfScale((s) => Math.max(0.6, Number((s - 0.15).toFixed(2))))
+                      }
+                      style={{
+                        borderColor: themeCfg.borderStrong,
+                        backgroundColor: themeCfg.card,
+                      }}
+                      className="flex h-9 flex-1 items-center justify-center rounded-[7px] border"
+                    >
+                      <Minus className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPdfScale(1.0)}
+                      style={{
+                        borderColor: themeCfg.borderStrong,
+                        backgroundColor: themeCfg.card,
+                      }}
+                      className="font-mono-tabular h-9 rounded-[7px] border px-3 text-[12px]"
+                    >
+                      100%
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="放大页面"
+                      onClick={() =>
+                        setPdfScale((s) => Math.min(2.4, Number((s + 0.15).toFixed(2))))
+                      }
+                      style={{
+                        borderColor: themeCfg.borderStrong,
+                        backgroundColor: themeCfg.card,
+                      }}
+                      className="flex h-9 flex-1 items-center justify-center rounded-[7px] border"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {prefs.theme === 'dark' && (
+                  <label className="flex cursor-pointer items-center justify-between text-[12.5px]">
+                    <span>PDF 暗夜智能反色</span>
+                    <input
+                      type="checkbox"
+                      checked={prefs.pdfInvertDark}
+                      onChange={(e) => onChangePrefs({ pdfInvertDark: e.target.checked })}
+                      className="h-4 w-4 accent-current"
+                    />
+                  </label>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* 3. Literary Font Family Switcher */}
+                <div>
+                  <div
+                    style={{ color: themeCfg.muted }}
+                    className="mb-2 text-[11.5px] font-medium"
+                  >
+                    正文字体
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {FONT_FAMILY_OPTIONS.map((opt) => {
+                      const active = fontFamily === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => onChangePrefs({ fontFamily: opt.key })}
+                          style={{
+                            borderColor: active ? themeCfg.accent : themeCfg.borderStrong,
+                            backgroundColor: active ? themeCfg.accentSoft : themeCfg.card,
+                            color: themeCfg.ink,
+                          }}
+                          className={`flex flex-col items-center justify-center gap-0.5 rounded-[7px] border py-2 transition ${opt.sampleClass}`}
+                        >
+                          <span className="text-[14px] font-semibold leading-tight">文A</span>
+                          <span className="text-[11px] font-medium opacity-85">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. Font Size Stepper + Slider */}
+                <div>
+                  <div
+                    style={{ color: themeCfg.muted }}
+                    className="mb-2 flex items-center justify-between text-[11.5px] font-medium"
+                  >
+                    <span>正文字号</span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        style={{ color: themeCfg.ink }}
+                        className="font-mono-tabular font-semibold"
+                      >
+                        {prefs.fontSize}px
+                      </span>
+                      {prefs.fontSize !== 18 && (
+                        <button
+                          type="button"
+                          onClick={() => onChangePrefs({ fontSize: 18 })}
+                          title="重置为 18px"
+                          style={{ color: themeCfg.accent }}
+                          className="inline-flex items-center gap-0.5 text-[11px]"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>默认</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onChangePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) })}
+                      style={{
+                        borderColor: themeCfg.borderStrong,
+                        backgroundColor: themeCfg.card,
+                      }}
+                      className="flex h-8 w-10 shrink-0 items-center justify-center rounded-[6px] border text-[12px] font-semibold"
+                    >
+                      A-
+                    </button>
+                    <input
+                      type="range"
+                      min={14}
+                      max={28}
+                      step={1}
+                      value={prefs.fontSize}
+                      onChange={(e) => onChangePrefs({ fontSize: Number(e.target.value) })}
+                      aria-label="正文字号调节"
+                      style={{ accentColor: themeCfg.accent }}
+                      className="h-1.5 flex-1 cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onChangePrefs({ fontSize: Math.min(28, prefs.fontSize + 1) })}
+                      style={{
+                        borderColor: themeCfg.borderStrong,
+                        backgroundColor: themeCfg.card,
+                      }}
+                      className="flex h-8 w-10 shrink-0 items-center justify-center rounded-[6px] border text-[12px] font-semibold"
+                    >
+                      A+
+                    </button>
+                  </div>
+                </div>
+
+                {/* 5. Line Height */}
+                <div>
+                  <div
+                    style={{ color: themeCfg.muted }}
+                    className="mb-2 text-[11.5px] font-medium"
+                  >
+                    行距呼吸感
+                  </div>
+                  <div
+                    style={{
+                      borderColor: themeCfg.border,
+                      backgroundColor: themeCfg.card,
+                    }}
+                    className="grid grid-cols-3 gap-1 rounded-[8px] border p-1"
+                  >
+                    {[
+                      { v: 1.6, label: '紧凑' },
+                      { v: 1.85, label: '标准' },
+                      { v: 2.15, label: '舒朗' },
+                    ].map((item) => {
+                      const active = Math.abs(prefs.lineHeight - item.v) < 0.05;
+                      return (
+                        <button
+                          key={item.v}
+                          type="button"
+                          onClick={() => onChangePrefs({ lineHeight: item.v })}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: themeCfg.activeSegBg,
+                                  color: themeCfg.activeSegInk,
+                                }
+                              : { color: themeCfg.inkSecondary }
+                          }
+                          className="h-7 rounded-[6px] text-[12px] font-medium transition"
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 6. Measure / Column Width */}
+                <div>
+                  <div
+                    style={{ color: themeCfg.muted }}
+                    className="mb-2 text-[11.5px] font-medium"
+                  >
+                    版心宽度
+                  </div>
+                  <div
+                    style={{
+                      borderColor: themeCfg.border,
+                      backgroundColor: themeCfg.card,
+                    }}
+                    className="grid grid-cols-3 gap-1 rounded-[8px] border p-1"
+                  >
+                    {[
+                      { v: 660, label: '窄栏' },
+                      { v: 780, label: '适中' },
+                      { v: 940, label: '宽屏' },
+                    ].map((item) => {
+                      const active = prefs.maxWidth === item.v;
+                      return (
+                        <button
+                          key={item.v}
+                          type="button"
+                          onClick={() => onChangePrefs({ maxWidth: item.v })}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: themeCfg.activeSegBg,
+                                  color: themeCfg.activeSegInk,
+                                }
+                              : { color: themeCfg.inkSecondary }
+                          }
+                          className="h-7 rounded-[6px] text-[12px] font-medium transition"
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {/* Main Reading Viewport */}
@@ -1225,32 +1715,46 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
         className={`relative flex-1 ${
           isPaginatedMode
             ? 'flex flex-col items-center justify-between overflow-hidden px-4 py-5 select-none sm:px-8'
-            : 'overflow-y-auto px-5 py-8 sm:px-10 sm:py-12'
+            : 'overflow-y-auto px-5 py-9 sm:px-10 sm:py-14'
         }`}
       >
         {loading ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 opacity-60">
-            <Loader2 className="h-7 w-7 animate-spin" />
-            <span className="text-xs">{loadingLabel}</span>
+            <Loader2 className="h-6 w-6 animate-spin" />
+            <span className="text-[13px]">{loadingLabel}</span>
           </div>
         ) : error ? (
-          <div className="mx-auto my-20 max-w-md rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 text-center">
-            <p className="text-sm font-semibold">{error}</p>
+          <div
+            style={{
+              borderColor: themeCfg.borderStrong,
+              backgroundColor: themeCfg.drawer,
+            }}
+            className="mx-auto my-20 max-w-md rounded-[12px] border p-6 text-center"
+          >
+            <p className="text-[14px] font-medium leading-relaxed">{error}</p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               {isPaper && (
                 <button
                   type="button"
                   onClick={handleOpenInZotero}
-                  className="flex items-center gap-1.5 rounded-full bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                  style={{
+                    backgroundColor: themeCfg.activeSegBg,
+                    color: themeCfg.activeSegInk,
+                  }}
+                  className="flex h-9 items-center gap-1.5 rounded-[7px] px-4 text-[12.5px] font-medium"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  <span>唤醒桌面 Zotero 打开该文献</span>
+                  <span>在桌面 Zotero 中打开</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={onBackToShelf}
-                className="rounded-full border border-current/25 px-4 py-2 text-xs font-semibold opacity-80 hover:opacity-100"
+                style={{
+                  borderColor: themeCfg.borderStrong,
+                  backgroundColor: themeCfg.card,
+                }}
+                className="h-9 rounded-[7px] border px-4 text-[12.5px] font-medium"
               >
                 返回书架
               </button>
@@ -1269,7 +1773,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                       ? 'none'
                       : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
-                  className={`overflow-hidden rounded-lg shadow-2xl ring-1 ring-black/10 ${flipAnimClass} ${
+                  className={`overflow-hidden rounded-[6px] shadow-xl ring-1 ring-black/10 ${flipAnimClass} ${
                     prefs.theme === 'dark' && prefs.pdfInvertDark
                       ? 'invert hue-rotate-180 contrast-95'
                       : ''
@@ -1280,19 +1784,26 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
               </div>
 
               <div
-                className={`mt-4 flex shrink-0 items-center gap-3 rounded-full border px-4 py-1.5 text-xs shadow-sm ${themeStyle.border} ${themeStyle.drawerBg}`}
+                style={{
+                  borderColor: themeCfg.borderStrong,
+                  backgroundColor: themeCfg.header,
+                }}
+                className="mt-4 flex shrink-0 items-center gap-4 rounded-full border px-4 py-1.5 text-[12.5px] shadow-sm backdrop-blur-md"
               >
                 <button
                   type="button"
                   disabled={!canGoPrevPaginated}
                   onClick={() => stepPage(-1)}
-                  className="flex items-center gap-1 disabled:opacity-35"
+                  className="flex items-center gap-1 font-medium transition hover:opacity-80 disabled:opacity-35"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   <span>上一页</span>
                 </button>
 
-                <span className={`font-mono ${themeStyle.muted}`}>
+                <span
+                  style={{ color: themeCfg.muted }}
+                  className="font-mono-tabular text-[12px]"
+                >
                   {pdfPage} / {pdfTotalPages}
                 </span>
 
@@ -1300,7 +1811,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                   type="button"
                   disabled={!canGoNextPaginated}
                   onClick={() => stepPage(1)}
-                  className="flex items-center gap-1 disabled:opacity-35"
+                  className="flex items-center gap-1 font-medium transition hover:opacity-80 disabled:opacity-35"
                 >
                   <span>下一页</span>
                   <ChevronRight className="h-4 w-4" />
@@ -1308,7 +1819,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
               </div>
             </>
           ) : (
-            /* ================= PDF CONTINUOUS VERTICAL SCROLL MODE (`上下滚动`) ================= */
+            /* ================= PDF CONTINUOUS VERTICAL SCROLL MODE ================= */
             <div className="mx-auto flex flex-col items-center gap-7 pb-16">
               {pdfDocRef.current &&
                 Array.from({ length: pdfTotalPages }, (_, idx) => idx + 1).map((pageNum) => (
@@ -1342,7 +1853,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                 >
                   <div
                     ref={paginatedColsRef}
-                    className="reader-paginated-columns select-text"
+                    className={`reader-paginated-columns select-text ${fontFamilyClass}`}
                     style={{
                       height: `${stageBox.h}px`,
                       columnWidth: `${stageBox.w}px`,
@@ -1360,7 +1871,10 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                   >
                     {book.format === 'txt' ? (
                       <div>
-                        <h2 className="font-editorial mb-6 text-2xl font-bold tracking-wide">
+                        <h2
+                          style={{ borderColor: themeCfg.border }}
+                          className="font-editorial mb-6 border-b pb-3 text-2xl font-bold tracking-wide"
+                        >
                           {currentChapter.title}
                         </h2>
                         <div className="space-y-4">
@@ -1381,21 +1895,28 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                 </div>
               </div>
 
-              {/* Bottom Paginated Bar */}
+              {/* Bottom Paginated Floating Pill */}
               <div
-                className={`mt-3 flex shrink-0 items-center gap-4 rounded-full border px-4 py-1.5 text-xs shadow-sm ${themeStyle.border} ${themeStyle.drawerBg}`}
+                style={{
+                  borderColor: themeCfg.borderStrong,
+                  backgroundColor: themeCfg.header,
+                }}
+                className="mt-3 flex shrink-0 items-center gap-4 rounded-full border px-4 py-1.5 text-[12.5px] shadow-sm backdrop-blur-md"
               >
                 <button
                   type="button"
                   disabled={!canGoPrevPaginated}
                   onClick={() => stepPage(-1)}
-                  className="flex items-center gap-1 disabled:opacity-35"
+                  className="flex items-center gap-1 font-medium transition hover:opacity-80 disabled:opacity-35"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   <span>上一页</span>
                 </button>
 
-                <span className={`font-mono text-[11px] ${themeStyle.muted}`}>
+                <span
+                  style={{ color: themeCfg.muted }}
+                  className="font-mono-tabular text-[11.5px]"
+                >
                   第 {subPageIdx + 1} / {totalSubPages} 页 · 章节 {chapterIndex + 1}/
                   {parsedBook?.chapters.length ?? 1}
                 </span>
@@ -1404,7 +1925,7 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                   type="button"
                   disabled={!canGoNextPaginated}
                   onClick={() => stepPage(1)}
-                  className="flex items-center gap-1 disabled:opacity-35"
+                  className="flex items-center gap-1 font-medium transition hover:opacity-80 disabled:opacity-35"
                 >
                   <span>下一页</span>
                   <ChevronRight className="h-4 w-4" />
@@ -1412,9 +1933,9 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
               </div>
             </>
           ) : (
-            /* ================= EPUB / TXT / MD VERTICAL SCROLL MODE (`上下滚动`) ================= */
+            /* ================= EPUB / TXT / MD VERTICAL SCROLL MODE ================= */
             <article
-              className="mx-auto transition-all duration-150"
+              className={`mx-auto transition-all duration-150 ${fontFamilyClass}`}
               style={{
                 maxWidth: `${prefs.maxWidth}px`,
                 fontSize: `${prefs.fontSize}px`,
@@ -1423,7 +1944,10 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
             >
               {book.format === 'txt' ? (
                 <div>
-                  <h2 className="font-editorial mb-8 text-2xl font-bold tracking-wide">
+                  <h2
+                    style={{ borderColor: themeCfg.border }}
+                    className="font-editorial mb-8 border-b pb-3.5 text-2xl font-bold tracking-wide"
+                  >
                     {currentChapter.title}
                   </h2>
                   <div className="space-y-4">
@@ -1443,19 +1967,27 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
 
               {parsedBook && parsedBook.chapters.length > 1 && (
                 <div
-                  className={`mt-16 flex items-center justify-between border-t pt-8 text-sm ${themeStyle.border}`}
+                  style={{ borderColor: themeCfg.border }}
+                  className="mt-16 flex items-center justify-between border-t pt-8 text-sm"
                 >
                   <button
                     type="button"
                     disabled={chapterIndex <= 0}
                     onClick={() => goToChapter(chapterIndex - 1)}
-                    className={`flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-medium transition disabled:opacity-35 ${themeStyle.border} ${themeStyle.cardBg}`}
+                    style={{
+                      borderColor: themeCfg.borderStrong,
+                      backgroundColor: themeCfg.card,
+                    }}
+                    className="flex h-9 items-center gap-1.5 rounded-[7px] border px-4 text-[12.5px] font-medium transition hover:opacity-85 disabled:opacity-35"
                   >
                     <ChevronLeft className="h-4 w-4" />
                     <span>上一章</span>
                   </button>
 
-                  <span className={`font-mono text-xs ${themeStyle.muted}`}>
+                  <span
+                    style={{ color: themeCfg.muted }}
+                    className="font-mono-tabular text-[12px]"
+                  >
                     {chapterIndex + 1} / {parsedBook.chapters.length}
                   </span>
 
@@ -1463,7 +1995,11 @@ export const Reader2DView: React.FC<Reader2DViewProps> = ({
                     type="button"
                     disabled={chapterIndex >= parsedBook.chapters.length - 1}
                     onClick={() => goToChapter(chapterIndex + 1)}
-                    className={`flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-medium transition disabled:opacity-35 ${themeStyle.border} ${themeStyle.cardBg}`}
+                    style={{
+                      borderColor: themeCfg.borderStrong,
+                      backgroundColor: themeCfg.card,
+                    }}
+                    className="flex h-9 items-center gap-1.5 rounded-[7px] border px-4 text-[12.5px] font-medium transition hover:opacity-85 disabled:opacity-35"
                   >
                     <span>下一章</span>
                     <ChevronRight className="h-4 w-4" />

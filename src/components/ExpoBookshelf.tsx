@@ -1,18 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignLeft,
   BookOpen,
+  BookText,
   CheckCircle2,
   Clock,
   Edit3,
   ExternalLink,
+  FileCode2,
+  FileText,
   ImagePlus,
   Layers,
+  LayoutGrid,
+  Library,
+  Moon,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
@@ -24,22 +34,32 @@ import {
   triggerZoteroDeepLink,
   type BridgeZoteroItemPayload,
 } from '../parsers/zoteroParser';
-import type { BookMeta, BookStatus, ShelfFilter, ShelfMode } from '../types';
+import type {
+  BookMeta,
+  BookStatus,
+  ShelfFilter,
+  ShelfMode,
+  WorkspaceGrade,
+} from '../types';
 import { Book3DStage } from './Book3DStage';
 import { PaperDuelCard3D } from './PaperDuelCard3D';
 import { PolarBlueprintBg, type SpaceBackdropTheme } from './PolarBlueprintBg';
 import { RunwayBookSlot } from './RunwayBookSlot';
 import { SpatialMargin3D } from './SpatialMargin3D';
 import { ZoteroSyncModal } from './ZoteroSyncModal';
+import { useIsMobileViewport } from '../utils/platform';
 
 interface ExpoBookshelfProps {
   books: BookMeta[];
   coverUrls: Record<string, string>;
   selectedId: string | null;
   mode: ShelfMode;
+  grade: WorkspaceGrade;
   importing: boolean;
+  backHandlerRef?: React.MutableRefObject<(() => boolean) | null>;
   onSelectBook: (id: string) => void;
   onToggleMode: () => void;
+  onToggleGrade: () => void;
   onImportFiles: (files: FileList | File[]) => void;
   onSyncZoteroItems: (
     items: BridgeZoteroItemPayload[],
@@ -53,32 +73,38 @@ interface ExpoBookshelfProps {
   onDeleteBook: (book: BookMeta) => void;
 }
 
-const BOOK_FILTER_ITEMS: { key: ShelfFilter; code: string; label: string }[] = [
-  { key: 'all', code: '01', label: '全部藏书' },
-  { key: 'reading', code: '02', label: '正在阅读' },
-  { key: 'unread', code: '03', label: '未读新书' },
-  { key: 'finished', code: '04', label: '已读完结' },
-  { key: 'epub', code: '05', label: 'EPUB 专架' },
-  { key: 'pdf', code: '06', label: 'PDF 专架' },
-  { key: 'txt', code: '07', label: 'TXT 专架' },
-  { key: 'md', code: '08', label: 'Markdown' },
+const STATUS_FILTER_ITEMS: { key: ShelfFilter; label: string; icon: typeof Library }[] = [
+  { key: 'all', label: '全部藏书', icon: Library },
+  { key: 'reading', label: '正在阅读', icon: BookOpen },
+  { key: 'unread', label: '未读新书', icon: Clock },
+  { key: 'finished', label: '已读完结', icon: CheckCircle2 },
+];
+
+const FORMAT_FILTER_ITEMS: { key: ShelfFilter; label: string; icon: typeof Library }[] = [
+  { key: 'epub', label: 'EPUB 典藏', icon: BookText },
+  { key: 'pdf', label: 'PDF 原文', icon: FileText },
+  { key: 'txt', label: 'TXT 纯文本', icon: AlignLeft },
+  { key: 'md', label: 'Markdown', icon: FileCode2 },
+];
+
+const BOOK_FILTER_ITEMS = [...STATUS_FILTER_ITEMS, ...FORMAT_FILTER_ITEMS];
+
+const BACKDROP_KEY = 'expo_3d_reader_backdrop_v2';
+const LEFT_NAV_KEY = 'expo_3d_reader_left_nav_v1';
+const BACKDROP_OPTIONS: { key: SpaceBackdropTheme; label: string; swatch: string }[] = [
+  { key: 'davinci', label: '手稿金棕', swatch: '#DCA66E' },
+  { key: 'cobalt', label: '星轨蓝图', swatch: '#56C4FF' },
+  { key: 'aurora', label: '极光青黛', swatch: '#38D9C0' },
+  { key: 'amber', label: '暗金星盘', swatch: '#F5AE38' },
 ];
 
 type ZoteroSubFilter = 'all' | 'top-cas1' | 'q1-ccfa' | `col:${string}`;
 
 const RUNWAY_COLS = 3;
-const ROW_PITCH = 264;
-const BACKDROP_KEY = 'expo_3d_reader_backdrop_v2';
-
-const BACKDROP_OPTIONS: { key: SpaceBackdropTheme; label: string }[] = [
-  { key: 'davinci', label: '达芬奇手稿' },
-  { key: 'cobalt', label: '星轨蓝图' },
-  { key: 'aurora', label: '极光青空' },
-  { key: 'amber', label: '暗金星盘' },
-];
+const ROW_PITCH = 260;
 
 function formatFileSize(bytes: number): string {
-  if (bytes <= 0) return 'ZOTERO LINK';
+  if (bytes <= 0) return 'Zotero 链接';
   if (bytes >= 1024 * 1024) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
@@ -90,9 +116,12 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
   coverUrls,
   selectedId,
   mode,
+  grade,
   importing,
+  backHandlerRef,
   onSelectBook,
   onToggleMode,
+  onToggleGrade,
   onImportFiles,
   onSyncZoteroItems,
   onRemoveZoteroSamples,
@@ -117,9 +146,36 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
     }
     return 'davinci';
   });
+  const [leftNavOpen, setLeftNavOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LEFT_NAV_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const isMobile = useIsMobileViewport(700);
+  const touchDraggedRef = useRef(false);
 
-  // Edit Modal State (supports both regular books & Zotero academic quartile/IF fields)
+  // Sync studio atmosphere attribute to <html> so sidebars, cards & hairlines match the 3D stage
+  useEffect(() => {
+    document.documentElement.dataset.atmosphere = backdropTheme;
+  }, [backdropTheme]);
+
+  const toggleLeftNav = () => {
+    setLeftNavOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(LEFT_NAV_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // Edit Modal State
   const [editingBook, setEditingBook] = useState<BookMeta | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editAuthor, setEditAuthor] = useState('');
@@ -129,6 +185,29 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
   const [editCcf, setEditCcf] = useState('');
   const [editIf, setEditIf] = useState('');
   const [editIsTop, setEditIsTop] = useState(false);
+
+  // Register Android hardware Back button handler for open modals / mobile bottom sheet
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (editingBook) {
+        setEditingBook(null);
+        return true;
+      }
+      if (zoteroSyncOpen) {
+        setZoteroSyncOpen(false);
+        return true;
+      }
+      if (mobileInspectorOpen) {
+        setMobileInspectorOpen(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, editingBook, zoteroSyncOpen, mobileInspectorOpen]);
 
   // Single-Track GPU Runway Architecture
   const targetRowRef = useRef(0);
@@ -140,20 +219,20 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
   const scrubberRef = useRef<HTMLInputElement | null>(null);
   const rowReadoutRef = useRef<HTMLSpanElement | null>(null);
 
-  // Direct DOM refs for zero-React-render 120fps SVG Leader Line tracking
+  // Direct-DOM 120fps Stepped Architectural SVG Leader Line (Runway <-> 3D Pedestal)
   const leaderSvgGroupRef = useRef<SVGGElement | null>(null);
   const leaderPathRef = useRef<SVGPathElement | null>(null);
   const leaderStartRef = useRef<SVGCircleElement | null>(null);
   const leaderEndRef = useRef<SVGCircleElement | null>(null);
-  const leaderTextRef = useRef<SVGTextElement | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const runwaySectionRef = useRef<HTMLElement | null>(null);
   const activeBookAnchorRef = useRef<HTMLDivElement | null>(null);
   const stageAnchorRef = useRef<HTMLDivElement | null>(null);
 
-  // Strictly partitioned regular books vs Zotero papers!
+  // Partition regular books vs Zotero papers
   const regularBooks = useMemo(() => books.filter((b) => !isZoteroPaper(b)), [books]);
   const zoteroPapers = useMemo(() => books.filter((b) => isZoteroPaper(b)), [books]);
 
@@ -205,7 +284,6 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
       });
     }
 
-    // Regular shelves NEVER include `category === 'zotero'` items!
     return regularBooks.filter((b) => {
       if (filter === 'reading' && b.status !== 'reading') return false;
       if (filter === 'unread' && b.status !== 'unread') return false;
@@ -253,7 +331,7 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
     targetRowRef.current = selectedRowIndex;
   }, [selectedRowIndex]);
 
-  // Strict Read-First, Write-Second 120fps GPU Compositor Loop
+  // Read-First, Write-Second 120fps GPU Runway & Stepped Leader Line Loop
   useEffect(() => {
     let raf = 0;
     let lastRoundedRow = -1;
@@ -282,17 +360,11 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
       const alpha = 1 - Math.exp(-dt * 11.5);
       const cur = moving ? currentRowRef.current + diff * alpha : currentRowRef.current;
 
-      let leaderData: {
-        x1: number;
-        y1: number;
-        x2: number;
-        y2: number;
-      } | null = null;
-
+      let leaderData: { x1: number; y1: number; x2: number; y2: number } | null = null;
       const highSpeedFlick = Math.abs(diff) > 0.35;
       const selectedNearViewport = !highSpeedFlick && Math.abs(selectedRowRef.current - cur) < 2.2;
 
-      if (selectedNearViewport && window.innerWidth >= 1024) {
+      if (selectedNearViewport && window.innerWidth >= 700) {
         const cardEl = activeBookAnchorRef.current;
         const stageEl = stageAnchorRef.current;
         if (cardEl && stageEl) {
@@ -301,14 +373,15 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
           if (
             cardRect.width > 0 &&
             stageRect.width > 0 &&
-            cardRect.bottom >= 86 &&
-            cardRect.top <= window.innerHeight - 64
+            cardRect.bottom >= 80 &&
+            cardRect.top <= window.innerHeight - 60 &&
+            stageRect.left > cardRect.right + 12
           ) {
             leaderData = {
-              x1: Math.round(cardRect.right - 4),
-              y1: Math.round(cardRect.top + cardRect.height * 0.42),
-              x2: Math.round(stageRect.left + 8),
-              y2: Math.round(stageRect.top + stageRect.height * 0.46),
+              x1: Math.round(cardRect.right - 2),
+              y1: Math.round(cardRect.top + cardRect.height * 0.24),
+              x2: Math.round(stageRect.left + 14),
+              y2: Math.round(stageRect.top + stageRect.height * 0.44),
             };
           }
         }
@@ -319,7 +392,7 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
         isScrollingRef.current = Math.abs(diff) > 0.025;
 
         if (runwayTrackRef.current) {
-          const trackY = 232 - cur * ROW_PITCH;
+          const trackY = 216 - cur * ROW_PITCH;
           runwayTrackRef.current.style.transform = `translate3d(0px, ${trackY.toFixed(2)}px, 0px)`;
         }
 
@@ -334,10 +407,10 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
           lastRoundedRow = activeRound;
           updateVisibilityWindow(activeRound);
           if (rowReadoutRef.current) {
-            rowReadoutRef.current.textContent = `ROW ${String(activeRound + 1).padStart(
+            rowReadoutRef.current.textContent = `第 ${String(activeRound + 1).padStart(
               2,
               '0'
-            )} / ${String(Math.max(1, rowsCountRef.current)).padStart(2, '0')}`;
+            )} / ${String(Math.max(1, rowsCountRef.current)).padStart(2, '0')} 排`;
           }
         }
       } else if (isScrollingRef.current) {
@@ -350,10 +423,9 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
           if (grp.style.opacity !== '0') grp.style.opacity = '0';
         } else {
           const { x1, y1, x2, y2 } = leaderData;
-          const span = Math.max(40, x2 - x1);
-          const bendStart = Math.round(x1 + span * 0.35);
-          const bendEnd = Math.min(x2 - 28, bendStart + 28);
-          const labelX = Math.round((bendEnd + x2) / 2);
+          const span = Math.max(24, x2 - x1);
+          const bendStart = Math.round(x1 + span * 0.38);
+          const bendEnd = Math.min(x2 - 18, bendStart + 24);
 
           if (grp.style.opacity !== '1') grp.style.opacity = '1';
           leaderPathRef.current?.setAttribute(
@@ -364,11 +436,6 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
           leaderStartRef.current?.setAttribute('cy', String(y1));
           leaderEndRef.current?.setAttribute('cx', String(x2));
           leaderEndRef.current?.setAttribute('cy', String(y2));
-          if (leaderTextRef.current) {
-            leaderTextRef.current.setAttribute('x', String(labelX));
-            leaderTextRef.current.setAttribute('y', String(y2 - 8));
-            leaderTextRef.current.style.opacity = x2 - bendEnd > 44 ? '1' : '0';
-          }
         }
       }
 
@@ -377,7 +444,7 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
 
     if (runwayTrackRef.current) {
       runwayTrackRef.current.style.transform = `translate3d(0px, ${(
-        232 -
+        216 -
         currentRowRef.current * ROW_PITCH
       ).toFixed(2)}px, 0px)`;
     }
@@ -390,22 +457,39 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
   useEffect(() => {
     if (runwayTrackRef.current) {
       runwayTrackRef.current.style.transform = `translate3d(0px, ${(
-        232 -
+        216 -
         currentRowRef.current * ROW_PITCH
       ).toFixed(2)}px, 0px)`;
     }
   }, [rows.length, mode]);
 
-  // Keyboard 2D Spatial Navigation
+  // Keyboard Spatial Navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (e.key === 'Escape') {
+          (e.target as HTMLElement).blur();
+        }
+        return;
+      }
       if (zoteroSyncOpen || editingBook) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
 
       if (e.key === '`' || e.key === '~') {
         e.preventDefault();
         onToggleMode();
+        return;
+      }
+
+      if (e.key === '[') {
+        e.preventDefault();
+        toggleLeftNav();
         return;
       }
 
@@ -452,26 +536,106 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
   useEffect(() => {
     const el = runwaySectionRef.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (mode !== '3d' || rows.length === 0) return;
-      e.preventDefault();
+
+    const markScrollingActive = (timeoutMs = 150) => {
       isScrollingRef.current = true;
       if (wheelIdleTimerRef.current) {
         window.clearTimeout(wheelIdleTimerRef.current);
       }
       wheelIdleTimerRef.current = window.setTimeout(() => {
         isScrollingRef.current = false;
-      }, 140);
-
-      const maxRow = Math.max(0, rows.length - 1);
-      targetRowRef.current = Math.max(
-        -0.25,
-        Math.min(maxRow + 0.25, targetRowRef.current + e.deltaY * 0.0042)
-      );
+      }, timeoutMs);
     };
+
+    const clampRowTarget = (next: number) => {
+      const maxRow = Math.max(0, rows.length - 1);
+      return Math.max(-0.25, Math.min(maxRow + 0.25, next));
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (mode !== '3d' || rows.length === 0) return;
+      e.preventDefault();
+      markScrollingActive(140);
+      targetRowRef.current = clampRowTarget(targetRowRef.current + e.deltaY * 0.0042);
+    };
+
+    // Mobile / Touch Vertical Drag & Inertial Momentum on 3D Runway
+    let touchActive = false;
+    let startY = 0;
+    let startX = 0;
+    let lastY = 0;
+    let lastTime = 0;
+    let velocityRowsPerMs = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (mode !== '3d' || rows.length === 0 || e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, select, textarea, .mobile-dock-bar, .mobile-top-filters')) {
+        touchActive = false;
+        return;
+      }
+      const t = e.touches[0];
+      touchActive = true;
+      touchDraggedRef.current = false;
+      startY = t.clientY;
+      startX = t.clientX;
+      lastY = t.clientY;
+      lastTime = performance.now();
+      velocityRowsPerMs = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!touchActive || mode !== '3d' || rows.length === 0 || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const totalDy = t.clientY - startY;
+      const totalDx = t.clientX - startX;
+
+      if (!touchDraggedRef.current) {
+        if (Math.abs(totalDy) < 7 && Math.abs(totalDx) < 7) return;
+        if (Math.abs(totalDx) > Math.abs(totalDy) * 1.35) {
+          touchActive = false;
+          return;
+        }
+        touchDraggedRef.current = true;
+      }
+
+      if (e.cancelable) e.preventDefault();
+      const now = performance.now();
+      const dt = Math.max(1, now - lastTime);
+      const dy = t.clientY - lastY;
+      const rowDelta = -dy * 0.0092;
+
+      velocityRowsPerMs = velocityRowsPerMs * 0.65 + (rowDelta / dt) * 0.35;
+      lastY = t.clientY;
+      lastTime = now;
+
+      markScrollingActive(180);
+      targetRowRef.current = clampRowTarget(targetRowRef.current + rowDelta);
+    };
+
+    const onTouchEnd = () => {
+      if (!touchActive) return;
+      touchActive = false;
+      if (touchDraggedRef.current && Math.abs(velocityRowsPerMs) > 0.0004) {
+        markScrollingActive(240);
+        targetRowRef.current = clampRowTarget(targetRowRef.current + velocityRowsPerMs * 155);
+      }
+      window.setTimeout(() => {
+        touchDraggedRef.current = false;
+      }, 60);
+    };
+
     el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
     return () => {
       el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
       if (wheelIdleTimerRef.current) window.clearTimeout(wheelIdleTimerRef.current);
     };
   }, [mode, rows.length]);
@@ -491,6 +655,17 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
     const pool = nextFilter === 'zotero' ? zoteroPapers : regularBooks;
     if (pool.length > 0 && !pool.some((b) => b.id === selectedId)) {
       onSelectBook(pool[0].id);
+    }
+  };
+
+  const cycleBackdropTheme = () => {
+    const idx = BACKDROP_OPTIONS.findIndex((o) => o.key === backdropTheme);
+    const next = BACKDROP_OPTIONS[(idx + 1) % BACKDROP_OPTIONS.length].key;
+    setBackdropTheme(next);
+    try {
+      localStorage.setItem(BACKDROP_KEY, next);
+    } catch {
+      // ignore
     }
   };
 
@@ -580,26 +755,16 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
     setEditingBook(null);
   };
 
-  const cycleBackdropTheme = () => {
-    const idx = BACKDROP_OPTIONS.findIndex((o) => o.key === backdropTheme);
-    const next = BACKDROP_OPTIONS[(idx + 1) % BACKDROP_OPTIONS.length].key;
-    setBackdropTheme(next);
-    try {
-      localStorage.setItem(BACKDROP_KEY, next);
-    } catch {
-      // ignore
-    }
-  };
-
-  const currentBackdropLabel =
-    BACKDROP_OPTIONS.find((o) => o.key === backdropTheme)?.label ?? '达芬奇手稿';
+  const currentBackdrop =
+    BACKDROP_OPTIONS.find((o) => o.key === backdropTheme) ?? BACKDROP_OPTIONS[0];
   const is3D = mode === '3d';
   const isZoteroView = filter === 'zotero';
   const selectedIsZotero = Boolean(selectedBook && isZoteroPaper(selectedBook));
 
   return (
     <div
-      className="relative flex min-h-screen w-screen flex-col overflow-x-hidden overflow-y-auto bg-[#1E150F] text-white lg:h-screen lg:overflow-hidden"
+      style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}
+      className="ts-enter safe-top relative flex h-[100dvh] w-screen flex-col overflow-hidden"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDraggingOver(true);
@@ -609,19 +774,21 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
       }}
       onDrop={handleDrop}
     >
+      {/* Curated Codex / Florentine Vellum Studio Backdrop */}
       <PolarBlueprintBg
         mode={mode}
         scrollOffset={0}
         accentColor={selectedBook?.accentColor}
         backdropTheme={backdropTheme}
+        grade={grade}
       />
 
-      {/* Hidden File Inputs */}
+      {/* Hidden File Inputs (includes explicit MIME types for Android SAF DocumentsUI compatibility) */}
       <input
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".epub,.pdf,.txt,.md,.markdown"
+        accept=".epub,.pdf,.txt,.md,.markdown,application/epub+zip,application/pdf,text/plain,text/markdown,application/octet-stream"
         className="hidden"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
@@ -644,295 +811,445 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
         }}
       />
 
-      {/* Top Navigation HUD */}
-      <header className="relative z-30 flex h-16 shrink-0 items-center justify-between border-b border-white/12 bg-slate-950/45 px-5 backdrop-blur-md lg:px-8">
-        <div className="flex items-center gap-3.5">
-          <div className="font-editorial flex h-8 w-8 items-center justify-center rounded border border-amber-200/35 bg-amber-100/10 text-sm font-bold tracking-tight text-amber-100">
+      {/* Top Curatorial Navigation Bar */}
+      <header
+        style={{
+          backgroundColor: 'var(--header-translucent)',
+          borderColor: 'var(--line)',
+        }}
+        className="relative z-30 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-md sm:px-5"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleLeftNav}
+            aria-label={leftNavOpen ? '收起左侧馆藏索引栏 ([)' : '展开左侧馆藏索引栏 ([)'}
+            title={leftNavOpen ? '收起索引边栏 ([)' : '展开索引边栏 ([)'}
+            className="ts-icon-btn hidden h-8 w-8 lg:inline-flex"
+          >
+            {leftNavOpen ? (
+              <PanelLeftClose className="h-4 w-4" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" />
+            )}
+          </button>
+
+          <div
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              borderColor: 'color-mix(in oklab, var(--accent) 42%, var(--line-strong))',
+              color: 'var(--accent)',
+            }}
+            className="font-editorial flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border text-[14.5px] font-bold shadow-xs"
+          >
             書
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-editorial text-[15px] font-bold tracking-wide text-amber-50">
+              <h1 className="font-editorial whitespace-nowrap text-[15.5px] font-bold tracking-[0.02em]">
                 Expo · 立体藏书阁
-              </span>
-              <span className="hidden rounded border border-amber-300/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-200 sm:inline-block">
-                {isZoteroView ? 'ZOTERO DUEL DECK' : 'CODEX EDITION'}
+              </h1>
+              <span
+                className={`ts-badge hidden lg:inline-flex ${isZoteroView ? 'ts-badge--accent' : ''}`}
+              >
+                {isZoteroView ? 'Zotero 学术卡组' : 'Codex 典藏'}
               </span>
             </div>
-            <p className="hidden font-mono text-[10px] text-white/45 sm:block">
-              {regularBooks.length} VOLUMES · {zoteroPapers.length} ZOTERO CARDS · 120FPS RUNWAY
+            <p
+              style={{ color: 'var(--muted)' }}
+              className="font-mono-tabular hidden text-[10.5px] sm:block"
+            >
+              {regularBooks.length} 册藏书 · {zoteroPapers.length} 篇文献
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <label className="relative hidden items-center md:flex">
-            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-white/40" />
+        <div className="flex items-center gap-2">
+          {/* Desktop Search with Keycap Shortcut */}
+          <div className="relative hidden items-center md:flex">
+            <Search
+              style={{ color: 'var(--muted)' }}
+              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5"
+            />
             <input
-              type="text"
+              ref={searchInputRef}
+              type="search"
+              aria-label="搜索藏书或文献"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
                 targetRowRef.current = 0;
               }}
-              placeholder={isZoteroView ? '搜索论文标题、学者或期刊...' : '搜索书名或作者...'}
-              className="h-9 w-48 rounded-full border border-white/12 bg-white/5 pl-8 pr-3 text-xs text-white placeholder:text-white/35 focus:border-white/35 focus:bg-white/10 focus:outline-none lg:w-60"
+              placeholder={isZoteroView ? '搜索论文、作者或期刊...' : '搜索书名或作者...'}
+              style={{ height: '34px', paddingLeft: '30px', paddingRight: '30px' }}
+              className="ts-input w-44 lg:w-56"
             />
-            {query && (
+            {query ? (
               <button
                 type="button"
+                aria-label="清空搜索"
                 onClick={() => setQuery('')}
-                className="absolute right-2.5 text-white/40 hover:text-white"
+                style={{ color: 'var(--muted)' }}
+                className="absolute right-2 hover:opacity-80"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
+            ) : (
+              <kbd aria-hidden="true" className="ts-kbd pointer-events-none absolute right-2">
+                /
+              </kbd>
             )}
-          </label>
+          </div>
 
+          {/* Dark-Grade Studio Atmosphere Switcher with Live Swatch */}
+          {grade === 'dark' && (
+            <button
+              type="button"
+              onClick={cycleBackdropTheme}
+              title="切换空间光影与边栏色温（手稿金棕 / 星轨蓝图 / 极光青黛 / 暗金星盘）"
+              className="ts-btn ts-btn--secondary h-[34px] px-2 sm:px-2.5"
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  backgroundColor: currentBackdrop.swatch,
+                  boxShadow: `0 0 8px ${currentBackdrop.swatch}88`,
+                }}
+                className="h-2 w-2 rounded-full"
+              />
+              <Palette style={{ color: 'var(--muted)' }} className="h-3.5 w-3.5" />
+              <span className="hidden text-[12px] sm:inline">{currentBackdrop.label}</span>
+            </button>
+          )}
+
+          {/* 3D / 2D Segmented View Switcher */}
+          <div className="ts-seg" role="group" aria-label="书架视图切换">
+            <button
+              type="button"
+              data-active={is3D}
+              onClick={() => {
+                if (!is3D) onToggleMode();
+              }}
+              className="ts-seg__item"
+              title="切换至 3D 透视跑道 (~)"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">3D 跑道</span>
+            </button>
+            <button
+              type="button"
+              data-active={!is3D}
+              onClick={() => {
+                if (is3D) onToggleMode();
+              }}
+              className="ts-seg__item"
+              title="切换至 2D 平铺书架 (~)"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">2D 书架</span>
+            </button>
+          </div>
+
+          {/* Daylight Parchment / Evening Walnut Grade Toggle */}
           <button
             type="button"
-            onClick={cycleBackdropTheme}
-            className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-200/25 bg-white/[0.08] px-3 text-xs font-medium text-amber-100 transition hover:border-amber-200/50 hover:bg-white/15 sm:flex"
-            title="切换空间背景风格（达芬奇手稿 / 星轨蓝图 / 极光青空 / 暗金星盘）"
+            onClick={onToggleGrade}
+            aria-label={grade === 'dark' ? '切换为羊皮卷浅色模式' : '切换为胡桃木深色模式'}
+            title={grade === 'dark' ? '切换昼间羊皮卷浅色' : '切换夜间胡桃木深色'}
+            className="ts-icon-btn ts-icon-btn--bordered h-[34px] w-[34px]"
           >
-            <Palette className="h-3.5 w-3.5 text-amber-300" />
-            <span>{currentBackdropLabel}</span>
+            {grade === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleMode}
-            className={`group flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-xs font-medium transition-all ${
-              is3D
-                ? 'border-sky-400/50 bg-sky-500/15 text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.18)]'
-                : 'border-white/15 bg-white/5 text-white/75 hover:border-white/30 hover:text-white'
-            }`}
-            title="按键盘 ~ 键也可随时切换 2D 网格与 3D 透视跑道"
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>{is3D ? '3D EXPO 跑道' : '2D 平铺书架'}</span>
-            <kbd className="rounded border border-white/20 bg-black/40 px-1.5 py-0.2 font-mono text-[10px] text-white/60">
-              ~
-            </kbd>
-          </button>
-
+          {/* Primary Action */}
           {isZoteroView ? (
             <button
               type="button"
               onClick={() => setZoteroSyncOpen(true)}
-              className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-4 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-105 active:scale-[0.98]"
+              className="ts-btn ts-btn--gold h-[34px]"
             >
-              <RefreshCw className="h-3.5 w-3.5 stroke-[2.4]" />
-              <span>同步本机 Zotero</span>
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>同步 Zotero</span>
             </button>
           ) : (
             <button
               type="button"
               disabled={importing}
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 text-xs font-semibold text-slate-950 transition hover:bg-slate-200 active:scale-[0.98] disabled:opacity-50"
+              className="ts-btn ts-btn--primary h-[34px]"
             >
-              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>{importing ? '导入解析中...' : '导入书籍'}</span>
+              <Plus className="h-3.5 w-3.5" />
+              <span>{importing ? '解析中...' : '导入书籍'}</span>
             </button>
           )}
         </div>
       </header>
 
-      {/* Zero-Re-Render Direct-DOM Dynamic Bent SVG Leader Line */}
+      {/* Stepped Architectural SVG Tether Line (Runway Book <-> Right 3D Pedestal) */}
       {is3D && selectedBook && (
         <svg
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-20 hidden h-full w-full lg:block"
+          className="pointer-events-none fixed inset-0 z-20 hidden h-full w-full min-[700px]:block"
         >
           <defs>
-            <linearGradient id="leaderGlow" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-              <stop offset="60%" stopColor={selectedBook.accentColor} stopOpacity="0.9" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.75" />
+            <linearGradient id="codexLeaderLine" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="var(--leader-stroke-start)" />
+              <stop offset="55%" stopColor={selectedBook.accentColor} stopOpacity="0.88" />
+              <stop offset="100%" stopColor="var(--leader-stroke-end)" />
             </linearGradient>
           </defs>
-          <g ref={leaderSvgGroupRef} style={{ opacity: 0, transition: 'opacity 120ms ease-out' }}>
-            <path ref={leaderPathRef} fill="none" stroke="url(#leaderGlow)" strokeWidth="1.5" />
-            <circle ref={leaderStartRef} r="3.5" fill="#FFFFFF" />
-            <circle ref={leaderEndRef} r="3" fill="#FFFFFF" />
-            <text
-              ref={leaderTextRef}
-              textAnchor="middle"
-              fill="rgba(255,255,255,0.68)"
-              fontSize="9.5"
-              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-            >
-              {selectedIsZotero
-                ? selectedBook.zotero?.quartile || 'DUEL CARD'
-                : selectedBook.format.toUpperCase()}
-            </text>
+          <g ref={leaderSvgGroupRef} style={{ opacity: 0, transition: 'opacity 140ms ease-out' }}>
+            <path
+              ref={leaderPathRef}
+              fill="none"
+              stroke="url(#codexLeaderLine)"
+              strokeWidth="1.25"
+            />
+            <circle ref={leaderStartRef} r="3" fill="var(--ink)" />
+            <circle ref={leaderEndRef} r="2.5" fill="var(--ink)" />
           </g>
         </svg>
       )}
 
-      {/* Main Spatial Grid */}
-      <main className="relative z-10 grid min-h-0 flex-1 grid-cols-1 lg:h-[calc(100vh-4rem)] lg:max-h-[calc(100vh-4rem)] lg:grid-cols-[210px_minmax(0,1fr)_390px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[230px_minmax(0,1fr)_420px]">
-        {/* Left Floating Shelf Index with Strict Zotero Isolation */}
-        <aside className="hidden min-h-0 flex-col justify-between overflow-y-auto border-r border-white/10 bg-slate-950/30 px-5 py-6 backdrop-blur-[3px] lg:flex">
-          <div>
-            <div className="mb-3 font-mono text-[10px] tracking-[0.2em] text-white/40">
-              INDEX // 书架索引
-            </div>
-            <nav className="space-y-1">
-              {BOOK_FILTER_ITEMS.map((item) => {
-                const active = filter === item.key;
-                const count = countForBookFilter(item.key);
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => switchFilter(item.key)}
-                    className={`group flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                      active
-                        ? 'bg-white/10 font-semibold text-white'
-                        : 'text-white/50 hover:bg-white/5 hover:text-white/85'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full transition-all ${
-                          active ? 'scale-125 bg-white shadow-[0_0_8px_#fff]' : 'bg-white/20'
-                        }`}
-                      />
-                      <span className="font-mono text-[10px] text-white/35">{item.code}</span>
-                      <span>{item.label}</span>
-                    </span>
-                    <span className="font-mono text-[10px] text-white/35">{count}</span>
-                  </button>
-                );
-              })}
-
-              {/* Dedicated Isolated 09 · Zotero Academic Duel Shelf */}
-              <div className="my-2.5 border-t border-white/10 pt-2.5">
-                <button
-                  type="button"
-                  onClick={() => switchFilter('zotero')}
-                  className={`group flex w-full items-center justify-between rounded-xl border px-2.5 py-2.5 text-left text-xs transition ${
-                    isZoteroView
-                      ? 'border-amber-300/60 bg-gradient-to-r from-amber-500/25 to-amber-300/10 font-bold text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.16)]'
-                      : 'border-amber-300/20 bg-amber-500/[0.06] text-amber-100/80 hover:border-amber-300/45 hover:bg-amber-500/15'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span
-                      className={`h-2 w-2 rounded-sm rotate-45 transition-all ${
-                        isZoteroView
-                          ? 'bg-amber-300 shadow-[0_0_8px_#fde047]'
-                          : 'bg-amber-300/55'
-                      }`}
-                    />
-                    <span className="font-mono text-[10px] text-amber-200/60">09</span>
-                    <span>Zotero 论文</span>
-                  </span>
-                  <span className="rounded bg-amber-300/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
-                    {zoteroPapers.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    switchFilter('zotero');
-                    setZoteroSyncOpen(true);
-                  }}
-                  className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] py-1.5 text-[11px] font-medium text-white/75 transition hover:border-amber-300/40 hover:text-amber-100"
-                >
-                  <RefreshCw className="h-3 w-3 text-amber-300" />
-                  <span>同步本机 Zotero</span>
-                </button>
+      {/* Main Responsive Spatial Grid:
+          - >= 1024px (lg): Collapsible 3 columns [Left Curatorial Index | Center Runway | Right 3D Inspector]
+          - 700px..1023px (min-[700px]): 2 columns side-by-side at full height
+          - < 700px: clean mobile stack */}
+      <main
+        className={`relative z-10 grid min-h-0 flex-1 grid-cols-1 min-[700px]:h-[calc(100vh-3.5rem)] min-[700px]:max-h-[calc(100vh-3.5rem)] min-[700px]:grid-cols-[minmax(0,1fr)_292px] min-[700px]:grid-rows-[minmax(0,1fr)] min-[700px]:overflow-hidden ${
+          leftNavOpen
+            ? 'lg:grid-cols-[224px_minmax(0,1fr)_372px] xl:grid-cols-[240px_minmax(0,1fr)_404px]'
+            : 'lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_412px]'
+        }`}
+      >
+        {/* Left Curatorial Shelf Index (Desktop >= 1024px, Collapsible) */}
+        {leftNavOpen && (
+          <aside
+            style={{
+              backgroundColor: 'var(--panel-translucent)',
+              borderColor: 'var(--line)',
+            }}
+            className="hidden min-h-0 flex-col justify-between overflow-y-auto border-r px-3.5 py-4 backdrop-blur-md lg:flex"
+          >
+            <div className="space-y-4">
+              {/* Group 1: Library Reading Status */}
+              <div>
+                <div className="ts-sidebar-label">
+                  <span>馆藏进度</span>
+                  <span className="font-mono-tabular opacity-75">{regularBooks.length}</span>
+                </div>
+                <nav className="space-y-0.5" aria-label="阅读状态分类">
+                  {STATUS_FILTER_ITEMS.map((item) => {
+                    const active = filter === item.key;
+                    const count = countForBookFilter(item.key);
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        data-active={active}
+                        onClick={() => switchFilter(item.key)}
+                        className="ts-nav-item"
+                      >
+                        <span className="ts-nav-item__lead">
+                          <Icon className="ts-nav-item__icon" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="ts-nav-count">{count}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
-            </nav>
-          </div>
 
-          <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[11px] text-white/55">
-            <div className="flex items-center gap-1.5 font-mono text-[10px] text-white/75">
-              <Sparkles className="h-3 w-3 text-amber-300" />
-              <span>{isZoteroView ? 'YU-GI-OH! DUEL DECK' : 'SPATIAL INTERACTION'}</span>
+              {/* Group 2: Format Shelves */}
+              <div style={{ borderColor: 'var(--line)' }} className="border-t pt-3.5">
+                <div className="ts-sidebar-label">
+                  <span>文献载体</span>
+                </div>
+                <nav className="space-y-0.5" aria-label="书籍格式专架">
+                  {FORMAT_FILTER_ITEMS.map((item) => {
+                    const active = filter === item.key;
+                    const count = countForBookFilter(item.key);
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        data-active={active}
+                        onClick={() => switchFilter(item.key)}
+                        className="ts-nav-item"
+                      >
+                        <span className="ts-nav-item__lead">
+                          <Icon className="ts-nav-item__icon" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="ts-nav-count">{count}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              {/* Group 3: Dedicated Zotero Holographic Deck */}
+              <div style={{ borderColor: 'var(--line)' }} className="border-t pt-3.5">
+                <div className="ts-sidebar-label">
+                  <span>学术殿堂</span>
+                </div>
+                <div className="ts-inspector-card p-2">
+                  <button
+                    type="button"
+                    data-active={isZoteroView}
+                    onClick={() => switchFilter('zotero')}
+                    className="ts-nav-item"
+                  >
+                    <span className="ts-nav-item__lead">
+                      <Sparkles
+                        style={{ color: isZoteroView ? 'var(--accent)' : 'var(--accent-gold)' }}
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                      <span className="truncate font-medium">Zotero 论文专架</span>
+                    </span>
+                    <span className="ts-badge ts-badge--accent h-[19px] px-1.5 text-[10.5px]">
+                      {zoteroPapers.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchFilter('zotero');
+                      setZoteroSyncOpen(true);
+                    }}
+                    className="ts-btn ts-btn--subtle mt-1.5 h-[30px] w-full text-[11.5px]"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>同步本机 Zotero</span>
+                  </button>
+                </div>
+              </div>
             </div>
-            <p className="leading-relaxed">
-              {isZoteroView
-                ? '自动提取中科院分区、JCR、CCF 与影响因子铸造全息稀有度卡牌；支持站内批阅或一键唤醒桌面 Zotero 跳转同页。'
-                : '滚轮丝滑穿梭全部书排，点击任意书封原位立起；支持 ↑↓←→ 选书与 ~ 切换 2D/3D。'}
-            </p>
-          </div>
-        </aside>
 
-        {/* Center Viewport */}
+            {/* Footer: Tactile Shortcut & Gesture Guide */}
+            <div className="ts-inspector-card mt-4 space-y-2.5 p-3 text-[11px] leading-relaxed">
+              <div className="flex items-center justify-between">
+                <span style={{ color: 'var(--ink-secondary)' }} className="font-semibold">
+                  {isZoteroView ? '全息卡组导览' : '空间交互导览'}
+                </span>
+                <span style={{ color: 'var(--muted)' }} className="font-mono-tabular text-[10px]">
+                  KEYMAP
+                </span>
+              </div>
+              <div
+                style={{ color: 'var(--muted)' }}
+                className="grid grid-cols-2 gap-x-2 gap-y-1.5 text-[11px]"
+              >
+                <span className="flex items-center justify-between">
+                  <span>方向选书</span>
+                  <kbd className="ts-kbd">↑↓</kbd>
+                </span>
+                <span className="flex items-center justify-between">
+                  <span>打开阅读</span>
+                  <kbd className="ts-kbd">↵</kbd>
+                </span>
+                <span className="flex items-center justify-between">
+                  <span>切换视图</span>
+                  <kbd className="ts-kbd">~</kbd>
+                </span>
+                <span className="flex items-center justify-between">
+                  <span>收起边栏</span>
+                  <kbd className="ts-kbd">[</kbd>
+                </span>
+              </div>
+              <p style={{ color: 'var(--muted)' }} className="border-t border-[var(--line)] pt-2">
+                {isZoteroView
+                  ? '自动提取中科院分区、JCR、CCF 与 IF 铸造全息卡面，双击直达原文。'
+                  : '滚轮穿梭透视书排，单击原位立起并联动右侧 3D 展台，双击翻阅。'}
+              </p>
+            </div>
+          </aside>
+        )}
+
+        {/* Center Spatial Viewport */}
         <section
           ref={runwaySectionRef}
-          className="relative flex h-[540px] min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden px-3 sm:px-6 lg:h-full lg:max-h-full"
+          className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center overflow-hidden px-3 sm:px-5"
         >
           <SpatialMargin3D
             mode={mode}
             scrollRowPosRef={currentRowRef}
             backdropTheme={backdropTheme}
             accentColor={selectedBook?.accentColor}
+            grade={grade}
           />
 
-          {/* Mobile filter strip */}
-          <div className="z-20 flex w-full gap-1.5 overflow-x-auto py-2.5 lg:hidden">
-            <button
-              type="button"
-              onClick={() => switchFilter('zotero')}
-              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${
-                isZoteroView
-                  ? 'border-amber-300/70 bg-amber-400/20 text-amber-100'
-                  : 'border-amber-300/25 bg-amber-500/10 text-amber-200/80'
-              }`}
+          {/* Compact Single-Row Filter Bar below lg (< 1024px):
+              Takes only 40px height instead of 9 sprawling buttons so the 3D runway never gets crushed! */}
+          <div className="mobile-top-filters z-30 flex w-full shrink-0 items-center gap-2 pt-2.5 pb-1 lg:hidden">
+            <select
+              aria-label="选择书架分类"
+              value={filter}
+              onChange={(e) => switchFilter(e.target.value as ShelfFilter)}
+              style={{ height: '32px', width: 'auto', minWidth: '148px' }}
+              className="ts-select text-[12px] font-medium"
             >
-              ★ Zotero 论文 ({zoteroPapers.length})
-            </button>
-            {BOOK_FILTER_ITEMS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => switchFilter(item.key)}
-                className={`shrink-0 rounded-full border px-3 py-1 text-xs ${
-                  filter === item.key
-                    ? 'border-white/40 bg-white/15 text-white'
-                    : 'border-white/10 bg-white/5 text-white/55'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+              {BOOK_FILTER_ITEMS.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label} ({countForBookFilter(item.key)})
+                </option>
+              ))}
+              <option value="zotero">★ Zotero 论文 ({zoteroPapers.length})</option>
+            </select>
+
+            <div className="relative flex min-w-0 flex-1 items-center md:hidden">
+              <Search
+                style={{ color: 'var(--muted)' }}
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5"
+              />
+              <input
+                type="search"
+                aria-label="搜索书名或作者"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  targetRowRef.current = 0;
+                }}
+                placeholder={isZoteroView ? '搜索论文或期刊...' : '搜索书名或作者...'}
+                style={{ height: '32px', paddingLeft: '28px' }}
+                className="ts-input text-[12px]"
+              />
+            </div>
           </div>
 
-          {/* Zotero Shelf Top Sub-Filter Capsule Bar (`全部论文` / `1区 TOP` / `Q1 CCF-A` / Synced Collections) */}
+          {/* Zotero Sub-Filter Capsule Bar */}
           {isZoteroView && (
             <div className="z-30 mt-2 flex w-full max-w-2xl flex-wrap items-center justify-center gap-1.5 px-2">
-              {(
-                [
-                  { key: 'all', label: '全部论文' },
-                  { key: 'top-cas1', label: '★ 1区 / TOP' },
-                  { key: 'q1-ccfa', label: 'Q1 / CCF-A' },
-                ] as { key: ZoteroSubFilter; label: string }[]
-              ).map((pill) => (
-                <button
-                  key={pill.key}
-                  type="button"
-                  onClick={() => {
-                    setZoteroSubFilter(pill.key);
-                    targetRowRef.current = 0;
-                  }}
-                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                    zoteroSubFilter === pill.key
-                      ? 'border-amber-300/70 bg-amber-400/25 text-amber-100 shadow-sm'
-                      : 'border-white/12 bg-black/45 text-white/65 hover:border-white/30 hover:text-white'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
+              <div className="ts-seg" role="group" aria-label="论文分区筛选">
+                {(
+                  [
+                    { key: 'all', label: '全部论文' },
+                    { key: 'top-cas1', label: '★ 1区 / TOP' },
+                    { key: 'q1-ccfa', label: 'Q1 / CCF-A' },
+                  ] as { key: ZoteroSubFilter; label: string }[]
+                ).map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    data-active={zoteroSubFilter === pill.key}
+                    onClick={() => {
+                      setZoteroSubFilter(pill.key);
+                      targetRowRef.current = 0;
+                    }}
+                    className="ts-seg__item"
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
 
               {zoteroCollectionNames.map((colName) => {
                 const colKey: ZoteroSubFilter = `col:${colName}`;
+                const active = zoteroSubFilter === colKey;
                 return (
                   <button
                     key={colKey}
@@ -941,13 +1258,11 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                       setZoteroSubFilter(colKey);
                       targetRowRef.current = 0;
                     }}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
-                      zoteroSubFilter === colKey
-                        ? 'border-amber-300/70 bg-amber-400/25 font-medium text-amber-100'
-                        : 'border-white/12 bg-black/45 text-white/60 hover:text-white'
+                    className={`ts-btn ts-btn--sm ${
+                      active ? 'ts-btn--primary' : 'ts-btn--secondary'
                     }`}
                   >
-                    📁 {colName}
+                    {colName}
                   </button>
                 );
               })}
@@ -956,110 +1271,109 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                 <button
                   type="button"
                   onClick={onRemoveZoteroSamples}
-                  className="rounded-full border border-rose-300/30 bg-rose-950/60 px-2.5 py-1 text-[11px] text-rose-200 hover:border-rose-300/60"
+                  className="ts-btn ts-btn--sm ts-btn--subtle"
                 >
-                  隐藏 4 张示例卡
+                  移除示例卡
                 </button>
               )}
             </div>
           )}
 
           {filteredBooks.length === 0 ? (
-            <div className="relative z-20 my-auto flex max-w-sm flex-col items-center rounded-2xl border border-dashed border-white/20 bg-white/[0.03] p-8 text-center backdrop-blur-sm">
-              <BookOpen className="mb-3 h-9 w-9 text-amber-200/50" />
-              <h2 className="text-base font-semibold">
-                {isZoteroView ? '当前筛选下暂无论文卡牌' : '当前分类暂无书籍'}
+            <div className="ts-card relative z-20 my-auto flex max-w-sm flex-col items-center p-8 text-center backdrop-blur-sm">
+              <BookOpen style={{ color: 'var(--accent)' }} className="mb-3 h-8 w-8 opacity-80" />
+              <h2 className="text-[15px] font-semibold">
+                {isZoteroView ? '当前筛选下暂无论文卡牌' : '当前分类暂无藏书'}
               </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-white/55">
+              <p
+                style={{ color: 'var(--muted)' }}
+                className="mt-1.5 text-[12.5px] leading-relaxed"
+              >
                 {isZoteroView
-                  ? '点击「同步本机 Zotero」可选择桌面 Zotero 的指定分类文件夹增量生成 3D 全息学术决斗卡。'
-                  : '支持拖入或点击右上角导入本地 EPUB、PDF、TXT、Markdown 电子书；无封面的书也能随时自定义封面。'}
+                  ? '点击「同步 Zotero」可连接桌面端 Zotero 增量生成全息学术决斗卡。'
+                  : '支持拖入或点击右上角导入本地 EPUB、PDF、TXT、Markdown 电子书。'}
               </p>
               <button
                 type="button"
                 onClick={() =>
                   isZoteroView ? setZoteroSyncOpen(true) : fileInputRef.current?.click()
                 }
-                className="mt-5 rounded-full bg-white px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-slate-200"
+                className="ts-btn ts-btn--primary mt-5"
               >
-                {isZoteroView ? '同步本机 Zotero 文献库' : '+ 选择本地书籍导入'}
+                {isZoteroView ? '同步本机 Zotero' : '选择本地书籍导入'}
               </button>
             </div>
           ) : is3D ? (
-            /* ================= 3D MULTI-COLUMN POP-UP RUNWAY MODE ================= */
-            <div className="relative z-20 flex h-full w-full items-center justify-center overflow-hidden">
-              {!isZoteroView && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center"
-                >
-                  <div className="flex items-center gap-3 rounded-full border border-amber-200/25 bg-[#16100B]/90 px-3.5 py-0.5 font-mono text-[9.5px] tracking-[0.22em] text-amber-100/70">
-                    <span>HORIZON // 1000M</span>
-                    <span className="h-1 w-1 rounded-full bg-amber-300" />
-                    <span>PROPORTIO DIVINA</span>
-                  </div>
-                  <div
-                    className="h-16 w-72 opacity-55"
-                    style={{
-                      background: `radial-gradient(ellipse at 50% 0%, ${selectedBook?.accentColor ?? '#D8A46F'}55 0%, transparent 72%)`,
-                    }}
-                  />
-                </div>
-              )}
-
+            /* ================= 3D CONVERGING PERSPECTIVE RUNWAY ================= */
+            <div className="relative z-20 flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden">
+              {/* Soft Horizon Glow */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 z-10 h-44"
+                className="pointer-events-none absolute top-2 left-1/2 z-10 h-20 w-72 -translate-x-1/2 opacity-50"
                 style={{
-                  background:
-                    'linear-gradient(180deg, rgba(24,16,11,0.88) 0%, rgba(24,16,11,0.48) 38%, transparent 100%)',
-                }}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-28"
-                style={{
-                  background:
-                    'linear-gradient(0deg, rgba(18,12,8,0.88) 0%, rgba(18,12,8,0.36) 55%, transparent 100%)',
+                  background: `radial-gradient(ellipse at 50% 0%, ${selectedBook?.accentColor ?? '#D8A46F'}55 0%, transparent 72%)`,
                 }}
               />
 
+              {/* Top & Bottom Atmospheric Vignettes */}
               <div
-                className="relative flex h-full w-full max-w-[520px] items-center justify-center"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32"
+                style={{ background: 'var(--runway-vignette-top)' }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-24"
+                style={{ background: 'var(--runway-vignette-bottom)' }}
+              />
+
+              <div
+                className="relative flex h-full w-[82%] max-w-[490px] items-center justify-center xl:w-full xl:max-w-[512px]"
                 style={{ perspective: '1360px', perspectiveOrigin: '50% 21%' }}
               >
                 <div
-                  className="relative h-[700px] w-full"
+                  className="relative h-[680px] w-full"
                   style={{
-                    transform: 'rotateX(47deg) translateY(28px)',
+                    transform: 'rotateX(47deg) translateY(20px)',
                     transformStyle: 'preserve-3d',
                   }}
                 >
+                  {/* Warm Converging Runway Deck & Illuminated Perspective Rails */}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 top-[-520px] bottom-[-520px] border-x-2"
                     style={{
                       borderColor: isZoteroView
-                        ? 'rgba(251, 191, 36, 0.52)'
-                        : backdropTheme === 'davinci'
-                          ? 'rgba(224, 122, 95, 0.48)'
-                          : `${selectedBook?.accentColor ?? '#38BDF8'}66`,
+                        ? 'rgba(234, 184, 105, 0.54)'
+                        : grade === 'light'
+                          ? 'rgba(138, 92, 52, 0.38)'
+                          : backdropTheme === 'davinci'
+                            ? 'rgba(224, 138, 95, 0.5)'
+                            : `${selectedBook?.accentColor ?? '#38BDF8'}66`,
                       boxShadow:
-                        backdropTheme === 'davinci'
-                          ? 'inset 0 0 80px rgba(212, 163, 115, 0.18), 0 0 50px rgba(212, 163, 115, 0.14)'
-                          : `inset 0 0 80px ${selectedBook?.accentColor ?? '#38BDF8'}22, 0 0 50px ${selectedBook?.accentColor ?? '#38BDF8'}1F`,
+                        grade === 'light'
+                          ? 'inset 0 0 70px rgba(166, 114, 68, 0.14), 0 0 40px rgba(166, 114, 68, 0.1)'
+                          : backdropTheme === 'davinci' || backdropTheme === 'amber'
+                            ? 'inset 0 0 80px rgba(212, 163, 115, 0.2), 0 0 52px rgba(212, 163, 115, 0.15)'
+                            : `inset 0 0 80px ${selectedBook?.accentColor ?? '#38BDF8'}24, 0 0 52px ${selectedBook?.accentColor ?? '#38BDF8'}20`,
                       background:
-                        backdropTheme === 'davinci'
+                        grade === 'light'
                           ? `
-                            repeating-linear-gradient(0deg, rgba(243,227,198,0.06) 0px, rgba(243,227,198,0.06) 1px, transparent 1px, transparent 44px),
-                            repeating-linear-gradient(90deg, rgba(243,227,198,0.045) 0px, rgba(243,227,198,0.045) 1px, transparent 1px, transparent 44px),
-                            linear-gradient(180deg, rgba(52, 36, 24, 0.18) 0%, rgba(58, 40, 26, 0.64) 38%, rgba(38, 26, 18, 0.72) 75%, rgba(26, 18, 12, 0.25) 100%)
+                            repeating-linear-gradient(0deg, var(--runway-rail) 0px, var(--runway-rail) 1px, transparent 1px, transparent 44px),
+                            repeating-linear-gradient(90deg, var(--runway-rail) 0px, var(--runway-rail) 1px, transparent 1px, transparent 44px),
+                            linear-gradient(180deg, rgba(235, 224, 204, 0.25) 0%, rgba(230, 218, 196, 0.72) 40%, rgba(220, 206, 182, 0.78) 76%, rgba(235, 224, 204, 0.25) 100%)
                           `
-                          : `
-                            repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 44px),
-                            repeating-linear-gradient(90deg, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 1px, transparent 44px),
-                            linear-gradient(180deg, rgba(15, 28, 56, 0.15) 0%, rgba(18, 35, 68, 0.62) 38%, rgba(12, 24, 48, 0.72) 75%, rgba(10, 18, 36, 0.25) 100%)
-                          `,
+                          : backdropTheme === 'davinci' || backdropTheme === 'amber'
+                            ? `
+                              repeating-linear-gradient(0deg, var(--runway-rail) 0px, var(--runway-rail) 1px, transparent 1px, transparent 44px),
+                              repeating-linear-gradient(90deg, var(--runway-rail) 0px, var(--runway-rail) 1px, transparent 1px, transparent 44px),
+                              linear-gradient(180deg, rgba(52, 36, 24, 0.18) 0%, rgba(56, 38, 25, 0.62) 38%, rgba(36, 24, 16, 0.72) 75%, rgba(24, 16, 11, 0.24) 100%)
+                            `
+                            : `
+                              repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 44px),
+                              repeating-linear-gradient(90deg, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 1px, transparent 44px),
+                              linear-gradient(180deg, rgba(15, 28, 56, 0.15) 0%, rgba(18, 35, 68, 0.6) 38%, rgba(12, 24, 48, 0.7) 75%, rgba(10, 18, 36, 0.24) 100%)
+                            `,
                     }}
                   />
 
@@ -1068,7 +1382,7 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                     className="absolute inset-x-0 top-0 will-change-transform"
                     style={{
                       transform: `translate3d(0px, ${(
-                        232 -
+                        216 -
                         currentRowRef.current * ROW_PITCH
                       ).toFixed(2)}px, 0px)`,
                       transformStyle: 'preserve-3d',
@@ -1085,7 +1399,7 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                             if (el) rowDomRefs.current.set(rowIdx, el);
                             else rowDomRefs.current.delete(rowIdx);
                           }}
-                          className="absolute inset-x-5"
+                          className="absolute inset-x-4 sm:inset-x-5"
                           style={{
                             top: 0,
                             zIndex: isCurrentRow ? 40 : rowIdx + 1,
@@ -1095,20 +1409,17 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                         >
                           <div
                             aria-hidden="true"
-                            className="pointer-events-none absolute -inset-x-5 -bottom-4 -top-4 border-b border-white/10"
+                            className="pointer-events-none absolute -inset-x-5 -bottom-4 -top-4 border-b"
                             style={{
+                              borderColor: 'var(--line)',
                               background: isCurrentRow
-                                ? `linear-gradient(90deg, transparent 0%, ${selectedBook?.accentColor ?? '#1D4ED8'}18 50%, transparent 100%)`
+                                ? `linear-gradient(90deg, transparent 0%, ${selectedBook?.accentColor ?? '#D8A46F'}1A 50%, transparent 100%)`
                                 : 'transparent',
                             }}
-                          >
-                            <span className="absolute -left-1 top-2 font-mono text-[9px] tracking-widest text-white/35">
-                              {isZoteroView ? 'DECK' : 'ROW'} // {String(rowIdx + 1).padStart(2, '0')}
-                            </span>
-                          </div>
+                          />
 
                           <div
-                            className="grid grid-cols-3 gap-4 sm:gap-6"
+                            className="grid grid-cols-3 gap-3 sm:gap-5"
                             style={{ transformStyle: 'preserve-3d' }}
                           >
                             {rowBooks.map((book, colIdx) => {
@@ -1124,6 +1435,11 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                                   isScrollingRef={isScrollingRef}
                                   anchorRef={isSelected ? activeBookAnchorRef : undefined}
                                   onSelect={() => {
+                                    if (touchDraggedRef.current) return;
+                                    if (isMobile && isSelected) {
+                                      onOpenReader(book);
+                                      return;
+                                    }
                                     targetRowRef.current = rowIdx;
                                     onSelectBook(book.id);
                                   }}
@@ -1142,11 +1458,20 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                 </div>
               </div>
 
-              {/* Smooth Continuous Row Scrubber Bar */}
-              <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full border border-white/15 bg-[#120D09]/92 px-4 py-1.5 font-mono text-[11px] text-white/75 shadow-lg">
+              {/* Sleek Row Scrubber Dock */}
+              <div
+                style={{
+                  backgroundColor: 'var(--header-translucent)',
+                  borderColor: 'var(--line-strong)',
+                  color: 'var(--ink-secondary)',
+                }}
+                className={`font-mono-tabular absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-[6px] border px-3.5 py-1.5 text-[11px] shadow-md backdrop-blur-md ${
+                  selectedBook ? 'bottom-[78px] min-[700px]:bottom-3' : 'bottom-3'
+                }`}
+              >
                 <span ref={rowReadoutRef}>
-                  ROW {String(selectedRowIndex + 1).padStart(2, '0')} /{' '}
-                  {String(Math.max(1, rows.length)).padStart(2, '0')}
+                  第 {String(selectedRowIndex + 1).padStart(2, '0')} /{' '}
+                  {String(Math.max(1, rows.length)).padStart(2, '0')} 排
                 </span>
                 {rows.length > 1 && (
                   <input
@@ -1160,63 +1485,74 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                       targetRowRef.current = Number(e.target.value);
                     }}
                     aria-label="书架连续滑动条"
-                    className="h-1 w-28 cursor-pointer accent-amber-200"
+                    className="ts-range w-24 sm:w-28"
                   />
                 )}
-                <span className="hidden text-[10px] text-white/45 sm:inline">
-                  {filteredBooks.length} {isZoteroView ? 'CARDS' : 'BOOKS'}
+                <span style={{ color: 'var(--muted)' }} className="hidden sm:inline">
+                  共 {filteredBooks.length} {isZoteroView ? '篇' : '册'}
                 </span>
               </div>
             </div>
           ) : (
-            /* ================= 2D FLAT BOOKSHELF / DUEL DECK GRID MODE ================= */
-            <div className="relative z-20 min-h-0 w-full max-w-3xl flex-1 overflow-y-auto py-5 pr-1">
-              <div className="mb-4 flex items-center justify-between font-mono text-[11px] text-white/45">
+            /* ================= 2D CURATORIAL SHELF GRID ================= */
+            <div className="relative z-20 min-h-0 w-full max-w-4xl flex-1 overflow-y-auto py-4 pr-1 pb-24 min-[700px]:py-5 min-[700px]:pb-6">
+              <div
+                style={{ color: 'var(--muted)' }}
+                className="mb-4 flex items-center justify-between text-[12px]"
+              >
                 <span>
-                  2D {isZoteroView ? 'DUEL CARD DECK' : 'SHELF GRID'} · 共 {filteredBooks.length}{' '}
-                  {isZoteroView ? '张卡牌' : '本'}
+                  共 {filteredBooks.length} {isZoteroView ? '张文献卡牌' : '册藏书'}
                 </span>
-                <span>单击检视 3D 全息立体面 · 双击进入阅读</span>
+                <span className="hidden min-[700px]:inline">单击检视立体封面 · 双击进入阅读</span>
+                <span className="min-[700px]:hidden">点选书籍 · 再次轻点直接阅读</span>
               </div>
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
-                {filteredBooks.map((book, idx) => {
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
+                {filteredBooks.map((book) => {
                   const isSelected = selectedBook?.id === book.id;
                   const thumbUrl = coverUrls[book.id];
                   const isCard = isZoteroPaper(book);
                   return (
                     <div
                       key={book.id}
-                      onClick={() => onSelectBook(book.id)}
+                      tabIndex={0}
+                      data-selected={isSelected}
+                      onClick={() => {
+                        if (isMobile && isSelected) {
+                          onOpenReader(book);
+                          return;
+                        }
+                        onSelectBook(book.id);
+                      }}
                       onDoubleClick={() => onOpenReader(book)}
-                      className={`group flex cursor-pointer flex-col rounded-xl border p-3 transition ${
-                        isSelected
-                          ? isCard
-                            ? 'border-amber-300/80 bg-amber-500/[0.12] shadow-xl'
-                            : 'border-white/65 bg-white/[0.11] shadow-xl'
-                          : 'border-white/10 bg-white/[0.03] hover:border-white/30 hover:bg-white/[0.06]'
-                      }`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') onOpenReader(book);
+                        if (e.key === ' ') {
+                          e.preventDefault();
+                          onSelectBook(book.id);
+                        }
+                      }}
+                      className="ts-card flex cursor-pointer flex-col p-3 backdrop-blur-[2px]"
                     >
-                      <div className="relative aspect-[1/1.4] w-full overflow-hidden rounded-lg border border-white/15 bg-black/50">
-                        {thumbUrl && (
-                          <img
-                            src={thumbUrl}
-                            alt={book.title}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                          />
+                      <div className="ts-cover-frame aspect-[1/1.42] w-full">
+                        {thumbUrl ? (
+                          <img src={thumbUrl} alt={book.title} loading="lazy" />
+                        ) : (
+                          <div className="font-editorial flex h-full items-center justify-center p-4 text-center text-sm font-semibold text-[#f5ede0]">
+                            {book.title}
+                          </div>
                         )}
-                        <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-amber-100">
-                          {isCard
-                            ? `★${book.zotero?.starLevel ?? 4} · ${book.zotero?.quartile ?? 'PAPER'}`
-                            : `${String(idx + 1).padStart(2, '0')} · ${book.format}`}
-                        </span>
                       </div>
-                      <h3 className="mt-2.5 truncate text-xs font-semibold">{book.title}</h3>
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-white/50">
+                      <h3 className="font-editorial mt-2.5 truncate text-[13.5px] font-semibold">
+                        {book.title}
+                      </h3>
+                      <div
+                        style={{ color: 'var(--muted)' }}
+                        className="mt-1 flex items-center justify-between text-[11.5px]"
+                      >
                         <span className="truncate pr-2">
                           {isCard ? book.zotero?.publicationTitle || book.author : book.author}
                         </span>
-                        <span className="shrink-0 font-mono">
+                        <span className="font-mono-tabular shrink-0 text-[11px]">
                           {isCard && typeof book.zotero?.impactFactor === 'number'
                             ? `IF ${book.zotero.impactFactor}`
                             : `${Math.round(book.progress.percentage)}%`}
@@ -1228,29 +1564,165 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
               </div>
             </div>
           )}
+          {/* Mobile Single-Handed Curatorial Book Dock (< 700px only; Desktop untouched) */}
+          {selectedBook && (
+            <div className="mobile-dock-bar safe-bottom absolute inset-x-3 bottom-2.5 z-30 min-[700px]:hidden">
+              <div
+                style={{
+                  backgroundColor: 'var(--header-translucent)',
+                  borderColor: 'var(--line-strong)',
+                  boxShadow: '0 14px 32px rgba(0, 0, 0, 0.38)',
+                }}
+                className="flex items-center gap-2.5 rounded-[12px] border p-2 backdrop-blur-lg"
+              >
+                <button
+                  type="button"
+                  onClick={() => setMobileInspectorOpen(true)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
+                  <div className="ts-cover-frame h-11 w-8 shrink-0 rounded-[4px]">
+                    {coverUrls[selectedBook.id] ? (
+                      <img src={coverUrls[selectedBook.id]} alt="" />
+                    ) : (
+                      <div className="font-editorial flex h-full items-center justify-center text-[9px] text-white">
+                        書
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-editorial truncate text-[13.5px] font-semibold">
+                      {selectedBook.title}
+                    </div>
+                    <div
+                      style={{ color: 'var(--muted)' }}
+                      className="font-mono-tabular mt-0.5 flex items-center gap-1.5 text-[10.5px]"
+                    >
+                      <span className="truncate">{selectedBook.author}</span>
+                      <span>·</span>
+                      <span style={{ color: 'var(--accent)' }}>
+                        {Math.round(selectedBook.progress.percentage)}%
+                      </span>
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMobileInspectorOpen(true)}
+                  className="ts-btn ts-btn--secondary h-9 shrink-0 px-2.5 text-[12px]"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>3D 展台</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenReader(selectedBook)}
+                  className={`ts-btn h-9 shrink-0 px-3.5 text-[12.5px] font-semibold ${
+                    selectedIsZotero ? 'ts-btn--gold' : 'ts-btn--primary'
+                  }`}
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>{selectedBook.progress.percentage > 0 ? '续读' : '阅读'}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* Right Margin: Dynamic 3D Stage (Switches between Hardcover Tome & 3D Yu-Gi-Oh! Holographic Duel Card!) */}
-        <aside className="relative flex min-h-0 flex-col justify-between overflow-y-auto border-t border-white/12 bg-slate-950/32 px-6 py-5 backdrop-blur-[4px] lg:border-l lg:border-t-0">
+        {/* Right Curatorial Column: Unboxed 3D Pedestal Stage & Book Inspector (Desktop >= 700px) */}
+        <aside
+          style={{
+            backgroundColor: 'var(--panel-translucent)',
+            borderColor: 'var(--line)',
+          }}
+          className="relative hidden min-h-0 flex-col justify-between gap-3 overflow-y-auto border-l px-4 py-4 backdrop-blur-md min-[700px]:flex lg:px-5 lg:py-4.5"
+        >
           {selectedBook ? (
             <>
-              <div className="flex items-center justify-between font-mono text-[10px] tracking-widest text-white/45">
-                <span>
-                  {selectedIsZotero
-                    ? '3D DUEL CARD // 全息学术卡'
-                    : '3D COVER STAGE // 立体封面'}
-                </span>
-                <span className={selectedIsZotero ? 'text-amber-300/90' : ''}>
-                  {selectedIsZotero && selectedBook.zotero
-                    ? RARITY_CONFIG[selectedBook.zotero.rarity].shortLabel
-                    : formatFileSize(selectedBook.fileSize)}
-                </span>
+              {/* Top Curatorial Inspector Bar */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className={`ts-badge ${selectedIsZotero ? 'ts-badge--accent' : ''}`}>
+                    {selectedIsZotero && selectedBook.zotero
+                      ? RARITY_CONFIG[selectedBook.zotero.rarity].shortLabel
+                      : selectedBook.format.toUpperCase()}
+                  </span>
+                  <span
+                    style={{ color: 'var(--muted)' }}
+                    className="font-mono-tabular truncate text-[11px]"
+                  >
+                    {selectedIsZotero && selectedBook.zotero?.year
+                      ? selectedBook.zotero.year
+                      : formatFileSize(selectedBook.fileSize)}
+                  </span>
+                </div>
+
+                <div
+                  style={{ borderColor: 'var(--line)', backgroundColor: 'var(--card)' }}
+                  className="flex shrink-0 items-center gap-0.5 rounded-[7px] border p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-label={selectedIsZotero ? '自定义论文卡图' : '自定义封面图片'}
+                    title={
+                      selectedIsZotero
+                        ? selectedBook.hasCustomCover
+                          ? '更换自定义卡图'
+                          : '上传自定义论文卡图'
+                        : selectedBook.hasCustomCover
+                          ? '更换自定义封面'
+                          : '上传自定义封面'
+                    }
+                    onClick={() => coverInputRef.current?.click()}
+                    className="ts-icon-btn h-7 w-7"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  </button>
+                  {selectedBook.hasCustomCover && (
+                    <button
+                      type="button"
+                      aria-label="恢复默认封面"
+                      title="恢复默认封面"
+                      onClick={() => onRestoreOriginalCover(selectedBook)}
+                      className="ts-icon-btn h-7 w-7"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={selectedIsZotero ? '编辑文献信息' : '编辑书籍信息'}
+                    title={selectedIsZotero ? '编辑论文分区与影响因子' : '修改书名与作者'}
+                    onClick={() => openEditModal(selectedBook)}
+                    className="ts-icon-btn h-7 w-7"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="从本地书架移除"
+                    title="从本地书架移除"
+                    onClick={() => onDeleteBook(selectedBook)}
+                    className="ts-icon-btn ts-icon-btn--danger h-7 w-7"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
+              {/* Unboxed Open-Air 3D Pedestal Stage with Ambient Gallery Halo */}
               <div
                 ref={stageAnchorRef}
-                className="relative my-1 h-[260px] w-full shrink-0 sm:h-[310px] lg:h-[360px]"
+                className="relative my-auto h-[220px] w-full shrink-0 min-[700px]:h-[238px] lg:h-[308px] xl:h-[336px]"
               >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-4 rounded-full opacity-55"
+                  style={{
+                    background: `radial-gradient(circle at 50% 54%, ${selectedBook.accentColor}2E 0%, transparent 68%)`,
+                  }}
+                />
                 {selectedIsZotero ? (
                   <PaperDuelCard3D
                     book={selectedBook}
@@ -1264,71 +1736,75 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                 )}
               </div>
 
-              <div className="space-y-3.5">
+              {/* Museum Placard & Reading Telemetry */}
+              <div
+                style={{ borderColor: 'var(--line)' }}
+                className="space-y-3 border-t pt-3.5"
+              >
                 <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="font-editorial line-clamp-3 text-xl font-bold leading-snug tracking-wide text-amber-50 sm:text-[21px]">
-                      {selectedBook.title}
-                    </h2>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(selectedBook)}
-                        className="rounded-lg p-1.5 text-white/45 hover:bg-white/10 hover:text-white"
-                        title={selectedIsZotero ? '编辑论文分区与影响因子 IF' : '修改书名与作者'}
+                  <h2 className="font-editorial line-clamp-2 text-[18px] font-bold leading-[1.34] tracking-[0.01em] lg:text-[19.5px]">
+                    {selectedBook.title}
+                  </h2>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p
+                      style={{ color: 'var(--ink-secondary)' }}
+                      className="truncate text-[12.5px] font-medium"
+                    >
+                      {selectedBook.author}
+                    </p>
+                    {!selectedIsZotero && (
+                      <span
+                        style={{ color: 'var(--muted)' }}
+                        className="font-mono-tabular shrink-0 text-[11px]"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteBook(selectedBook)}
-                        className="rounded-lg p-1.5 text-white/45 hover:bg-rose-500/20 hover:text-rose-300"
-                        title="从本地书架移除"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                        {selectedBook.metricLabel}
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-1 truncate text-[13px] font-medium text-white/75">
-                    {selectedBook.author}
-                  </p>
 
-                  {/* Zotero Academic Quartile / IF / Star Rarity Badges */}
-                  {selectedIsZotero && selectedBook.zotero ? (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-xs sm:text-[13px]">
+                  {selectedIsZotero && selectedBook.zotero && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {selectedBook.zotero.publicationTitle && (
-                        <span className="rounded-lg border border-white/25 bg-white/[0.10] px-2.5 py-1 font-semibold text-white">
+                        <span className="ts-badge">
                           {selectedBook.zotero.publicationTitle}
-                          {selectedBook.zotero.year ? ` · ${selectedBook.zotero.year}` : ''}
                         </span>
                       )}
                       {selectedBook.zotero.quartile && (
-                        <span className="rounded-lg border border-amber-300/70 bg-amber-500/25 px-2.5 py-1 font-extrabold text-amber-100 shadow-sm">
+                        <span className="ts-badge ts-badge--accent">
                           ★ {selectedBook.zotero.quartile}
                         </span>
                       )}
                       {typeof selectedBook.zotero.impactFactor === 'number' && (
-                        <span className="rounded-lg border border-sky-300/65 bg-sky-500/25 px-2.5 py-1 font-extrabold text-sky-100 shadow-sm">
+                        <span className="ts-badge">
                           IF {selectedBook.zotero.impactFactor.toFixed(1)}
                         </span>
                       )}
                     </div>
-                  ) : (
-                    <p className="mt-0.5 text-[11px] text-white/45">{selectedBook.metricLabel}</p>
                   )}
+                </div>
 
-                  <div className="mt-3">
-                    <div className="mb-1 flex items-center justify-between font-mono text-[11px] text-white/60">
-                      <span>READING PROGRESS</span>
-                      <span>
+                {/* Inset Progress & Status Telemetry Card */}
+                <div className="ts-inspector-card space-y-2.5 p-3">
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between text-[11.5px]">
+                      <span style={{ color: 'var(--muted)' }} className="font-medium">
+                        阅读进度
+                      </span>
+                      <span
+                        style={{ color: 'var(--ink)' }}
+                        className="font-mono-tabular font-semibold"
+                      >
                         {selectedIsZotero && selectedBook.progress.pdfPage > 1
                           ? `P.${selectedBook.progress.pdfPage} · ${Math.round(selectedBook.progress.percentage)}%`
                           : `${Math.round(selectedBook.progress.percentage)}%`}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      style={{ backgroundColor: 'var(--line)' }}
+                      className="h-1.5 w-full overflow-hidden rounded-full"
+                    >
                       <div
-                        className="h-full rounded-full transition-all duration-500"
+                        className="h-full rounded-full transition-all duration-300"
                         style={{
                           width: `${Math.min(100, Math.max(2, selectedBook.progress.percentage))}%`,
                           backgroundColor: selectedBook.accentColor,
@@ -1337,23 +1813,24 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center gap-1.5">
+                  <div
+                    className="ts-seg grid w-full grid-cols-3"
+                    role="group"
+                    aria-label="阅读状态"
+                  >
                     {(
                       [
                         { key: 'unread', label: '未读', icon: Clock },
                         { key: 'reading', label: '在读', icon: BookOpen },
-                        { key: 'finished', label: '已读完', icon: CheckCircle2 },
+                        { key: 'finished', label: '已读', icon: CheckCircle2 },
                       ] as { key: BookStatus; label: string; icon: typeof Clock }[]
                     ).map(({ key, label, icon: Icon }) => (
                       <button
                         key={key}
                         type="button"
+                        data-active={selectedBook.status === key}
                         onClick={() => onUpdateMeta(selectedBook.id, { status: key })}
-                        className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition ${
-                          selectedBook.status === key
-                            ? 'border-white/50 bg-white/15 font-medium text-white'
-                            : 'border-white/10 bg-white/[0.03] text-white/45 hover:text-white/80'
-                        }`}
+                        className="ts-seg__item w-full"
                       >
                         <Icon className="h-3 w-3" />
                         <span>{label}</span>
@@ -1362,36 +1839,36 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                   </div>
                 </div>
 
-                {/* Action Buttons */}
-                <div className="space-y-2 pt-1">
+                {/* Primary & Secondary Actions */}
+                <div className="space-y-2">
                   {selectedIsZotero && selectedBook.zotero ? (
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => onOpenReader(selectedBook)}
-                        className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-white text-xs font-bold text-slate-950 shadow-lg transition hover:bg-slate-200 active:scale-[0.99]"
+                        className="ts-btn ts-btn--gold ts-btn--lg w-full"
                       >
-                        <BookOpen className="h-3.5 w-3.5" />
+                        <BookOpen className="h-4 w-4" />
                         <span>
-                          {selectedBook.progress.percentage > 0 ? '继续网页阅读' : '网页阅读'}
+                          {selectedBook.progress.percentage > 0 ? '继续阅读' : '网页阅读'}
                         </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => openBookInZotero(selectedBook)}
-                        className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300/50 bg-amber-500/15 text-xs font-bold text-amber-100 transition hover:bg-amber-500/25 active:scale-[0.99]"
-                        title={`通过 zotero:// 协议唤醒桌面 Zotero 并跳转到第 ${selectedBook.progress.pdfPage || 1} 页`}
+                        title={`通过 zotero:// 唤醒桌面 Zotero 并跳转至第 ${selectedBook.progress.pdfPage || 1} 页`}
+                        className="ts-btn ts-btn--secondary ts-btn--lg w-full"
                       >
-                        <ExternalLink className="h-3.5 w-3.5 text-amber-300" />
-                        <span>在 Zotero 打开</span>
+                        <ExternalLink className="h-4 w-4" />
+                        <span>Zotero 打开</span>
                       </button>
                     </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => onOpenReader(selectedBook)}
-                      className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-semibold text-slate-950 shadow-lg transition hover:bg-slate-200 active:scale-[0.99]"
+                      className="ts-btn ts-btn--primary ts-btn--lg w-full"
                     >
                       <BookOpen className="h-4 w-4" />
                       <span>
@@ -1399,60 +1876,229 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                       </span>
                     </button>
                   )}
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => coverInputRef.current?.click()}
-                      className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] text-xs font-medium text-white/90 transition hover:border-white/35 hover:bg-white/12"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5" />
-                      <span>
-                        {selectedIsZotero
-                          ? selectedBook.hasCustomCover
-                            ? '更换自定义卡图'
-                            : '自定义论文卡图'
-                          : selectedBook.hasCustomCover
-                            ? '更换自定义封面'
-                            : '自定义导入封面'}
-                      </span>
-                    </button>
-
-                    {selectedBook.hasCustomCover && (
-                      <button
-                        type="button"
-                        onClick={() => onRestoreOriginalCover(selectedBook)}
-                        className="flex h-9 items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/[0.04] px-3 text-xs text-white/65 transition hover:border-white/30 hover:text-white"
-                        title="恢复默认封面/卡图"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>还原</span>
-                      </button>
-                    )}
-                  </div>
                 </div>
               </div>
             </>
           ) : (
-            <div className="my-auto text-center text-xs text-white/40">
-              导入或选择一本书后，此处将立体呈现 3D 精装封面或全息决斗卡
+            <div
+              style={{ color: 'var(--muted)' }}
+              className="my-auto text-center text-[12.5px] leading-relaxed"
+            >
+              导入或选择一册藏书后，此处将立体呈现 3D 精装封面或全息文献卡。
             </div>
           )}
         </aside>
       </main>
 
-      {/* Drag-and-Drop Fullscreen Overlay */}
-      {isDraggingOver && (
-        <div className="pointer-events-none fixed inset-4 z-50 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-sky-400 bg-[#050608]/85 backdrop-blur-md">
-          <Plus className="mb-3 h-12 w-12 text-sky-300" />
-          <p className="text-lg font-bold">松开鼠标即可导入电子书</p>
-          <p className="mt-1 font-mono text-xs text-white/60">
-            支持 EPUB · PDF · TXT · Markdown
-          </p>
+      {/* Mobile 3D Pedestal & Inspector Bottom Sheet (< 700px only) */}
+      {isMobile && mobileInspectorOpen && selectedBook && (
+        <div className="fixed inset-0 z-40 flex flex-col justify-end min-[700px]:hidden">
+          <div
+            style={{ backgroundColor: 'var(--backdrop-scrim)' }}
+            className="fixed inset-0 backdrop-blur-[3px]"
+            onClick={() => setMobileInspectorOpen(false)}
+          />
+          <div
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line-strong)',
+              color: 'var(--ink)',
+            }}
+            className="ts-mobile-sheet safe-bottom relative z-10 flex max-h-[88dvh] flex-col overflow-y-auto rounded-t-[18px] border-t px-4 pt-3 pb-5 shadow-2xl"
+          >
+            <div
+              style={{ backgroundColor: 'var(--line-strong)' }}
+              className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className={`ts-badge ${selectedIsZotero ? 'ts-badge--accent' : ''}`}>
+                  {selectedIsZotero && selectedBook.zotero
+                    ? RARITY_CONFIG[selectedBook.zotero.rarity].shortLabel
+                    : selectedBook.format.toUpperCase()}
+                </span>
+                <span
+                  style={{ color: 'var(--muted)' }}
+                  className="font-mono-tabular text-[11px]"
+                >
+                  {selectedIsZotero && selectedBook.zotero?.year
+                    ? selectedBook.zotero.year
+                    : formatFileSize(selectedBook.fileSize)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="自定义封面"
+                  onClick={() => coverInputRef.current?.click()}
+                  className="ts-icon-btn h-8 w-8"
+                >
+                  <ImagePlus className="h-4 w-4" />
+                </button>
+                {selectedBook.hasCustomCover && (
+                  <button
+                    type="button"
+                    aria-label="恢复默认封面"
+                    onClick={() => onRestoreOriginalCover(selectedBook)}
+                    className="ts-icon-btn h-8 w-8"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="编辑信息"
+                  onClick={() => {
+                    setMobileInspectorOpen(false);
+                    openEditModal(selectedBook);
+                  }}
+                  className="ts-icon-btn h-8 w-8"
+                >
+                  <Edit3 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="移除藏书"
+                  onClick={() => {
+                    setMobileInspectorOpen(false);
+                    onDeleteBook(selectedBook);
+                  }}
+                  className="ts-icon-btn ts-icon-btn--danger h-8 w-8"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="关闭展台"
+                  onClick={() => setMobileInspectorOpen(false)}
+                  className="ts-icon-btn h-8 w-8"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="relative my-1 h-[228px] w-full shrink-0">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-4 rounded-full opacity-55"
+                style={{
+                  background: `radial-gradient(circle at 50% 54%, ${selectedBook.accentColor}2E 0%, transparent 68%)`,
+                }}
+              />
+              {selectedIsZotero ? (
+                <PaperDuelCard3D
+                  book={selectedBook}
+                  coverUrl={coverUrls[selectedBook.id] ?? null}
+                />
+              ) : (
+                <Book3DStage
+                  book={selectedBook}
+                  coverUrl={coverUrls[selectedBook.id] ?? null}
+                />
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <h2 className="font-editorial line-clamp-2 text-[18px] font-bold leading-[1.34]">
+                  {selectedBook.title}
+                </h2>
+                <p
+                  style={{ color: 'var(--ink-secondary)' }}
+                  className="mt-1 truncate text-[12.5px]"
+                >
+                  {selectedBook.author}
+                </p>
+              </div>
+
+              <div className="ts-inspector-card space-y-2.5 p-3">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-[11.5px]">
+                    <span style={{ color: 'var(--muted)' }}>阅读进度</span>
+                    <span className="font-mono-tabular font-semibold">
+                      {Math.round(selectedBook.progress.percentage)}%
+                    </span>
+                  </div>
+                  <div
+                    style={{ backgroundColor: 'var(--line)' }}
+                    className="h-1.5 w-full overflow-hidden rounded-full"
+                  >
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.max(2, selectedBook.progress.percentage))}%`,
+                        backgroundColor: selectedBook.accentColor,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="ts-seg grid w-full grid-cols-3" role="group" aria-label="阅读状态">
+                  {(
+                    [
+                      { key: 'unread', label: '未读', icon: Clock },
+                      { key: 'reading', label: '在读', icon: BookOpen },
+                      { key: 'finished', label: '已读', icon: CheckCircle2 },
+                    ] as { key: BookStatus; label: string; icon: typeof Clock }[]
+                  ).map(({ key, label, icon: Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      data-active={selectedBook.status === key}
+                      onClick={() => onUpdateMeta(selectedBook.id, { status: key })}
+                      className="ts-seg__item w-full"
+                    >
+                      <Icon className="h-3 w-3" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileInspectorOpen(false);
+                  onOpenReader(selectedBook);
+                }}
+                className={`ts-btn ts-btn--lg w-full ${
+                  selectedIsZotero ? 'ts-btn--gold' : 'ts-btn--primary'
+                }`}
+              >
+                <BookOpen className="h-4 w-4" />
+                <span>{selectedBook.progress.percentage > 0 ? '继续阅读' : '开始阅读'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Zotero Local Folder & Incremental Sync Modal */}
+      {/* Drag-and-Drop Overlay */}
+      {isDraggingOver && (
+        <div
+          style={{
+            backgroundColor: 'var(--backdrop-scrim)',
+            borderColor: 'var(--accent)',
+            color: 'var(--ink)',
+          }}
+          className="pointer-events-none fixed inset-4 z-50 flex flex-col items-center justify-center rounded-[14px] border-2 border-dashed backdrop-blur-sm"
+        >
+          <div
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line-strong)' }}
+            className="flex flex-col items-center rounded-[12px] border px-8 py-6 shadow-2xl"
+          >
+            <Plus className="mb-2 h-8 w-8" />
+            <p className="text-[15px] font-semibold">松开鼠标导入电子书</p>
+            <p style={{ color: 'var(--muted)' }} className="mt-1 text-[12.5px]">
+              支持 EPUB · PDF · TXT · Markdown
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Zotero Local Sync Modal */}
       <ZoteroSyncModal
         open={zoteroSyncOpen}
         hasSamplePapers={hasSampleZoteroPapers}
@@ -1461,81 +2107,123 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
         onRemoveSamplePapers={onRemoveZoteroSamples}
       />
 
-      {/* Metadata & Academic Quartile / IF Edit Modal */}
+      {/* Metadata & Quartile Edit Modal */}
       {editingBook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div
+          className="ts-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingBook(null);
+          }}
+        >
           <form
             onSubmit={saveEditModal}
-            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0D111A] p-6 shadow-2xl"
+            className="ts-modal max-w-md p-6"
+            aria-labelledby="edit-modal-title"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold">
-                {isZoteroPaper(editingBook) ? '编辑论文卡牌信息与罕贵度指标' : '编辑书籍信息'}
+              <h3 id="edit-modal-title" className="text-[15px] font-semibold">
+                {isZoteroPaper(editingBook) ? '编辑文献卡牌与罕贵度指标' : '编辑书籍信息'}
               </h3>
               <button
                 type="button"
+                aria-label="关闭编辑弹窗"
                 onClick={() => setEditingBook(null)}
-                className="rounded-lg p-1 text-white/50 hover:text-white"
+                className="ts-icon-btn"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-4 space-y-3">
+
+            <div className="mt-4 space-y-3.5">
               <div>
-                <label className="mb-1 block text-xs text-white/60">
+                <label
+                  htmlFor="edit-title"
+                  style={{ color: 'var(--ink-secondary)' }}
+                  className="mb-1.5 block text-[12.5px] font-medium"
+                >
                   {isZoteroPaper(editingBook) ? '论文标题' : '书名'}
                 </label>
                 <input
+                  id="edit-title"
                   type="text"
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-sm text-white focus:border-white/40 focus:outline-none"
+                  className="ts-input"
                 />
               </div>
+
               <div>
-                <label className="mb-1 block text-xs text-white/60">作者</label>
+                <label
+                  htmlFor="edit-author"
+                  style={{ color: 'var(--ink-secondary)' }}
+                  className="mb-1.5 block text-[12.5px] font-medium"
+                >
+                  作者
+                </label>
                 <input
+                  id="edit-author"
                   type="text"
                   value={editAuthor}
                   onChange={(e) => setEditAuthor(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-sm text-white focus:border-white/40 focus:outline-none"
+                  className="ts-input"
                 />
               </div>
 
               {isZoteroPaper(editingBook) && (
                 <>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="mb-1 block text-xs text-white/60">期刊 / 会议简称</label>
+                      <label
+                        htmlFor="edit-venue"
+                        style={{ color: 'var(--ink-secondary)' }}
+                        className="mb-1.5 block text-[12.5px] font-medium"
+                      >
+                        期刊 / 会议简称
+                      </label>
                       <input
+                        id="edit-venue"
                         type="text"
                         value={editVenue}
                         onChange={(e) => setEditVenue(e.target.value)}
                         placeholder="如 Nature / CVPR"
-                        className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white focus:border-amber-300/50 focus:outline-none"
+                        className="ts-input"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs text-white/60">影响因子 (IF)</label>
+                      <label
+                        htmlFor="edit-if"
+                        style={{ color: 'var(--ink-secondary)' }}
+                        className="mb-1.5 block text-[12.5px] font-medium"
+                      >
+                        影响因子 (IF)
+                      </label>
                       <input
+                        id="edit-if"
                         type="number"
                         step="0.1"
                         min="0"
                         value={editIf}
                         onChange={(e) => setEditIf(e.target.value)}
                         placeholder="如 64.8"
-                        className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white focus:border-amber-300/50 focus:outline-none"
+                        className="ts-input"
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-2.5">
                     <div>
-                      <label className="mb-1 block text-xs text-white/60">中科院分区</label>
+                      <label
+                        htmlFor="edit-cas"
+                        style={{ color: 'var(--ink-secondary)' }}
+                        className="mb-1.5 block text-[12.5px] font-medium"
+                      >
+                        中科院分区
+                      </label>
                       <select
+                        id="edit-cas"
                         value={editCas}
                         onChange={(e) => setEditCas(e.target.value)}
-                        className="w-full rounded-xl border border-white/15 bg-[#141925] px-2.5 py-2 text-xs text-white"
+                        className="ts-select"
                       >
                         <option value="">无</option>
                         <option value="1区">1区</option>
@@ -1545,11 +2233,18 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs text-white/60">JCR 分区</label>
+                      <label
+                        htmlFor="edit-jcr"
+                        style={{ color: 'var(--ink-secondary)' }}
+                        className="mb-1.5 block text-[12.5px] font-medium"
+                      >
+                        JCR 分区
+                      </label>
                       <select
+                        id="edit-jcr"
                         value={editJcr}
                         onChange={(e) => setEditJcr(e.target.value)}
-                        className="w-full rounded-xl border border-white/15 bg-[#141925] px-2.5 py-2 text-xs text-white"
+                        className="ts-select"
                       >
                         <option value="">无</option>
                         <option value="Q1">Q1</option>
@@ -1559,11 +2254,18 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs text-white/60">CCF 等级</label>
+                      <label
+                        htmlFor="edit-ccf"
+                        style={{ color: 'var(--ink-secondary)' }}
+                        className="mb-1.5 block text-[12.5px] font-medium"
+                      >
+                        CCF 等级
+                      </label>
                       <select
+                        id="edit-ccf"
                         value={editCcf}
                         onChange={(e) => setEditCcf(e.target.value)}
-                        className="w-full rounded-xl border border-white/15 bg-[#141925] px-2.5 py-2 text-xs text-white"
+                        className="ts-select"
                       >
                         <option value="">无</option>
                         <option value="CCF-A">CCF-A</option>
@@ -1573,30 +2275,31 @@ export const ExpoBookshelf: React.FC<ExpoBookshelfProps> = ({
                     </div>
                   </div>
 
-                  <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs text-amber-200/90">
+                  <label
+                    style={{ color: 'var(--ink-secondary)' }}
+                    className="flex cursor-pointer items-center gap-2 pt-1 text-[12.5px]"
+                  >
                     <input
                       type="checkbox"
                       checked={editIsTop}
                       onChange={(e) => setEditIsTop(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-amber-400"
+                      className="h-4 w-4 accent-[var(--accent)]"
                     />
-                    <span>标记为 TOP 顶刊 / 顶会（解锁 ★6 鎏金碎钻罕贵度闪膜）</span>
+                    <span>标记为 TOP 顶刊 / 顶会（解锁 ★6 鎏金全息闪膜）</span>
                   </label>
                 </>
               )}
             </div>
+
             <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingBook(null)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs text-white/70 hover:text-white"
+                className="ts-btn ts-btn--secondary"
               >
                 取消
               </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-slate-200"
-              >
+              <button type="submit" className="ts-btn ts-btn--primary">
                 保存并刷新卡面
               </button>
             </div>

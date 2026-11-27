@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BookOpen, ExternalLink } from 'lucide-react';
 import { isZoteroPaper, RARITY_CONFIG } from '../parsers/zoteroParser';
 import type { BookMeta } from '../types';
+import { getPhysicalThicknessRatio } from '../utils/coverGenerator';
 
 interface RunwayBookSlotProps {
   book: BookMeta;
@@ -16,10 +17,16 @@ interface RunwayBookSlotProps {
 }
 
 /**
- * GPU-optimized 3D Book / Holographic Duel Card Slot on the tilted Expo Runway:
- * - Selected Zotero papers project an upward 3D Holographic HUD Panel magnifying the full
- *   paper title + `[★ 1区 TOP · Q1]` + `[IF]` badges in mid-air above the card, while
- *   docking `[阅读]` and `[Zotero]` cleanly at the bottom foot with zero overlap!
+ * Physical 3D Hardcover Tome & Zotero Holographic Card Slot:
+ * - Regular books render with authentic 6-part hardcover bookbinding anatomy:
+ *   1) Rigid front cover board (+Z) with pressed French-joint spine crease ("书槽压痕")
+ *   2) Rigid back cover board (-Z) with cream endpaper inner lining ("精装后封硬壳与环衬飘口")
+ *   3) Thick recessed cream rag-paper fore-edge block ("书口千层纸页", inset 3px for overhang lip)
+ *   4) Top cut paper block + crimson-gold woven headband ("书顶切口与堵头布")
+ *   5) Bound cloth spine with raised gold-foil hubs ("烫金竹节书脊")
+ *   6) Swallowtail crimson silk bookmark ribbon peeking from the bottom page block
+ * - Selected books stand at a tactile 3/4 bookshop display angle (-26° yaw) so the thick
+ *   cream page block and overhanging front/back boards read unmistakably as a real book!
  */
 export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
   ({
@@ -41,14 +48,40 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
       ? RARITY_CONFIG[book.zotero?.rarity ?? 'emerald-spell']
       : null;
 
-    const show3DVolume = isSelected || hovered;
+    // Regular books ALWAYS render real 3D tome thickness (even at rest on the table!),
+    // while Zotero items remain sleek 6px holographic duel cards.
+    const physRatio = getPhysicalThicknessRatio(book);
+    const fullBookDepth = Math.round(18 + physRatio * 18); // 26px .. 36px chunky hardcover tome
+    const restingBookDepth = Math.round(11 + physRatio * 8); // 15px .. 19px lying on the runway table
     const thicknessPx = isDuelCard
       ? 6
-      : Math.round(10 + Math.min(1, Math.max(0.15, book.thicknessRatio)) * 13);
+      : isSelected || hovered
+        ? fullBookDepth
+        : restingBookDepth;
 
-    const liftZ = isSelected ? (isDuelCard ? 36 : 30) : hovered ? 10 : 2;
-    const hingeX = isSelected ? -45 : hovered ? -19 : 0;
-    const yawY = isSelected ? -6 + tiltY : hovered ? -3 : 0;
+    const paperDepth = Math.max(4, thicknessPx - 4);
+    const show3DVolume = !isDuelCard || isSelected || hovered;
+
+    // Classic 3/4 bookshop display angle (-26° yaw) for selected books so the recessed
+    // cream paper block & front/back hardcover boards are prominently visible!
+    const liftZ = isSelected
+      ? isDuelCard
+        ? 36
+        : 34
+      : hovered
+        ? 14
+        : isDuelCard
+          ? 2
+          : Math.round(restingBookDepth / 2) + 2;
+
+    const hingeX = isSelected ? (isDuelCard ? -45 : -38) : hovered ? -20 : 0;
+    const yawY = isSelected
+      ? (isDuelCard ? -6 : -26) + tiltY
+      : hovered
+        ? isDuelCard
+          ? -3
+          : -14
+        : 0;
 
     const handleMouseEnter = () => {
       if (isScrollingRef.current) return;
@@ -62,7 +95,8 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0) return;
       const normX = (e.clientX - rect.left) / rect.width - 0.5;
-      setTiltY(normX * 14);
+      // Wide inspection range on books: cursor left swings spine into view, right opens fore-edge!
+      setTiltY(normX * (isDuelCard ? 12 : 34));
     };
 
     const handlePointerLeave = () => {
@@ -83,115 +117,224 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
           e.stopPropagation();
           onOpenReader();
         }}
-        className="relative mx-auto h-[192px] w-[136px] cursor-pointer select-none"
+        className="relative mx-auto h-[148px] w-[104px] cursor-pointer select-none lg:h-[192px] lg:w-[136px]"
         style={{
           transformStyle: 'preserve-3d',
         }}
       >
-        {/* 1. Recessed Manuscript / Arcane Summon Slot Floor */}
+        {/* 1. Warm Recessed Curatorial Tray */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 rounded-lg border"
+          className="absolute inset-0 rounded-[7px] border transition-colors duration-150"
           style={{
             borderColor: isSelected
-              ? `${rarityCfg?.foilHex ?? book.accentColor}DD`
+              ? `${rarityCfg?.foilHex ?? book.accentColor}CC`
               : hovered
-                ? 'rgba(243, 227, 198, 0.48)'
+                ? 'var(--line-strong)'
                 : isDuelCard
-                  ? `${book.accentColor}55`
-                  : 'rgba(243, 227, 198, 0.18)',
+                  ? `${book.accentColor}66`
+                  : 'var(--runway-slot-border)',
             background: isSelected
-              ? `radial-gradient(circle at 50% 72%, ${book.accentColor}66 0%, rgba(16, 13, 12, 0.92) 78%)`
-              : 'rgba(14, 13, 16, 0.68)',
+              ? `radial-gradient(circle at 50% 72%, ${book.accentColor}52 0%, var(--runway-slot) 80%)`
+              : 'var(--runway-slot)',
           }}
         >
-          <span className="pointer-events-none absolute -left-1.5 -top-1.5 h-3 w-3 border-l border-t border-amber-200/40" />
-          <span className="pointer-events-none absolute -right-1.5 -top-1.5 h-3 w-3 border-r border-t border-amber-200/40" />
-          <span className="pointer-events-none absolute -bottom-1.5 -left-1.5 h-3 w-3 border-b border-l border-amber-200/40" />
-          <span className="pointer-events-none absolute -bottom-1.5 -right-1.5 h-3 w-3 border-b border-r border-amber-200/40" />
+          {(isSelected || hovered) && (
+            <>
+              <span
+                style={{ borderColor: 'var(--accent)' }}
+                className="pointer-events-none absolute -left-1 -top-1 h-2.5 w-2.5 border-l border-t opacity-60"
+              />
+              <span
+                style={{ borderColor: 'var(--accent)' }}
+                className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 border-r border-t opacity-60"
+              />
+              <span
+                style={{ borderColor: 'var(--accent)' }}
+                className="pointer-events-none absolute -bottom-1 -left-1 h-2.5 w-2.5 border-b border-l opacity-60"
+              />
+              <span
+                style={{ borderColor: 'var(--accent)' }}
+                className="pointer-events-none absolute -bottom-1 -right-1 h-2.5 w-2.5 border-b border-r opacity-60"
+              />
+            </>
+          )}
 
           {isSelected && (
-            <div className="flex h-full flex-col justify-between p-2.5 font-mono text-[9px] text-amber-100/50">
-              <div className="flex items-center justify-between">
-                <span>
-                  {isDuelCard ? 'DUEL' : 'FOL.'} {String(index + 1).padStart(2, '0')}
-                </span>
-                <span>
-                  {isDuelCard ? `★${book.zotero?.starLevel ?? 4}` : book.format.toUpperCase()}
-                </span>
-              </div>
-              <div className="my-auto flex items-center justify-center opacity-80">
-                <div className="relative flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-amber-200/45">
-                  <div className="h-5 w-5 rotate-45 border border-amber-200/35" />
-                </div>
-              </div>
-              <div className="truncate font-serif text-[9px] italic tracking-wide text-amber-100/50">
-                {isDuelCard ? (book.zotero?.publicationTitle ?? 'Zotero') : 'elevatio · φ 1.618'}
-              </div>
+            <div
+              style={{ color: 'var(--muted)' }}
+              className="font-mono-tabular flex h-full items-start justify-between p-2 text-[9px]"
+            >
+              <span>No. {String(index + 1).padStart(2, '0')}</span>
+              <span>
+                {isDuelCard ? `★${book.zotero?.starLevel ?? 4}` : book.format.toUpperCase()}
+              </span>
             </div>
           )}
         </div>
 
-        {/* 2. Angled Cast Drop-Shadow & Extruded Pedestal */}
-        {show3DVolume && (
-          <>
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-4 -top-6 bottom-2 left-3 rounded-xl"
-              style={{
-                opacity: isSelected ? 0.84 : 0.32,
-                background:
-                  'radial-gradient(ellipse at 45% 65%, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.42) 48%, transparent 76%)',
-                transform: 'translateZ(1px) skewX(-22deg) scaleY(0.86)',
-              }}
-            />
-            {isSelected && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-1 bottom-1 h-12 rounded border border-amber-100/55"
-                style={{
-                  background: `linear-gradient(180deg, ${book.accentColor}44 0%, rgba(255,255,255,0.06) 100%)`,
-                  transform: 'translateZ(16px)',
-                }}
-              />
-            )}
-          </>
+        {/* 2. Deep Grounded Book Contact Shadow */}
+        {(isSelected || hovered || !isDuelCard) && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-4 -top-4 bottom-1 left-2 rounded-xl"
+            style={{
+              opacity: isSelected ? 0.84 : hovered ? 0.46 : 0.34,
+              background:
+                'radial-gradient(ellipse at 48% 66%, rgba(0,0,0,0.86) 0%, rgba(0,0,0,0.42) 50%, transparent 78%)',
+              transform: isSelected
+                ? 'translateZ(1px) skewX(-22deg) scaleY(0.88)'
+                : 'translateZ(1px) translate(3px, 4px)',
+            }}
+          />
         )}
 
-        {/* 3. Physical Hardcover / Holographic Duel Card Assembly */}
+        {/* 3. Multi-Part 3D Hardcover Tome / Holographic Duel Card Assembly */}
         <div
           ref={anchorRef}
           className="absolute inset-0 will-change-transform"
           style={{
-            transformStyle: show3DVolume ? 'preserve-3d' : undefined,
-            transformOrigin: '50% 94%',
-            transform: show3DVolume
-              ? `translateZ(${liftZ}px) rotateX(${hingeX}deg) rotateY(${yawY}deg)`
-              : 'translateZ(2px)',
+            transformStyle: 'preserve-3d',
+            transformOrigin: '50% 92%',
+            transform: `translateZ(${liftZ}px) rotateX(${hingeX}deg) rotateY(${yawY}deg)`,
             transition:
               isSelected && tiltY !== 0
                 ? 'transform 80ms ease-out'
                 : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
-          {/* Front Face (+Z) */}
+          {/* A. Rigid Back Hardcover Board (-Z) + Cream Endpaper Overhang Lip ("后封硬壳与环衬飘口") */}
+          {!isDuelCard && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-r-[5px] rounded-l-[2px]"
+              style={{
+                transform: `translateZ(${-thicknessPx / 2}px)`,
+                background: `linear-gradient(135deg, ${book.accentColor} 0%, #16110d 85%)`,
+                border: '1.5px solid rgba(244, 228, 200, 0.32)',
+                boxShadow: 'inset 0 0 0 2.5px #EAE0CE',
+              }}
+            />
+          )}
+
+          {/* B. Bound Cloth Spine (-X, spans exact -D/2 .. +D/2 with gold raised ribs!) */}
+          {show3DVolume && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 overflow-hidden rounded-l-[2px]"
+              style={{
+                width: `${thicknessPx}px`,
+                background: isDuelCard
+                  ? `linear-gradient(180deg, ${rarityCfg?.foilHex ?? '#EAB869'} 0%, ${book.accentColor} 100%)`
+                  : `linear-gradient(90deg, rgba(0,0,0,0.45) 0%, rgba(255,255,255,0.14) 38%, rgba(0,0,0,0.32) 100%), linear-gradient(180deg, ${book.accentColor} 0%, #19130e 100%)`,
+                borderTop: '1px solid rgba(255,245,228,0.3)',
+                borderBottom: '1px solid rgba(0,0,0,0.5)',
+                transformOrigin: 'left center',
+                transform: `translateZ(${-thicknessPx / 2}px) rotateY(-90deg)`,
+              }}
+            >
+              {/* Raised Gold-Foiled Spine Bands ("书脊烫金竹节") */}
+              {!isDuelCard && (
+                <div className="flex h-full w-full flex-col justify-between py-3 opacity-75">
+                  <div className="h-[2px] w-full bg-[#EAB869]" />
+                  <div className="h-[1.5px] w-full bg-[#EAB869]/75" />
+                  <div className="h-[1.5px] w-full bg-[#EAB869]/75" />
+                  <div className="h-[1.5px] w-full bg-[#EAB869]/75" />
+                  <div className="h-[2px] w-full bg-[#EAB869]" />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* C. Recessed Fore-Edge Cream Paper Block (+X, inset 3px inside front & back boards!) */}
+          {show3DVolume && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute"
+              style={{
+                top: isDuelCard ? '1px' : '3px',
+                bottom: isDuelCard ? '1px' : '3px',
+                right: isDuelCard ? '0px' : '3px',
+                width: `${isDuelCard ? thicknessPx : paperDepth}px`,
+                background: isDuelCard
+                  ? `linear-gradient(180deg, ${rarityCfg?.foilHex ?? '#EAB869'} 0%, ${book.accentColor} 100%)`
+                  : `
+                    linear-gradient(90deg, rgba(62,42,24,0.28) 0%, rgba(255,252,245,0.22) 24%, rgba(255,252,245,0.15) 76%, rgba(62,42,24,0.32) 100%),
+                    repeating-linear-gradient(90deg, #F4EDE0 0px, #F4EDE0 1.6px, #DDD2BE 1.6px, #DDD2BE 2.8px)
+                  `,
+                boxShadow: isDuelCard
+                  ? undefined
+                  : 'inset 0 4px 6px rgba(60,40,20,0.22), inset 0 -4px 6px rgba(60,40,20,0.28)',
+                transformOrigin: 'right center',
+                transform: `translateZ(${-(isDuelCard ? thicknessPx : paperDepth) / 2}px) rotateY(90deg)`,
+              }}
+            />
+          )}
+
+          {/* D. Recessed Top Cut Paper Block + Woven Headband (-Y, inset 2.5px inside boards!) */}
+          {show3DVolume && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute overflow-hidden"
+              style={{
+                top: isDuelCard ? '0px' : '2.5px',
+                left: isDuelCard ? '1px' : '1.5px',
+                right: isDuelCard ? '1px' : '3px',
+                height: `${isDuelCard ? thicknessPx : paperDepth}px`,
+                background: isDuelCard
+                  ? rarityCfg?.foilHex ?? '#EAB869'
+                  : 'repeating-linear-gradient(0deg, #F6F0E4 0px, #F6F0E4 1.6px, #DFD4C0 1.6px, #DFD4C0 2.8px)',
+                boxShadow: isDuelCard ? undefined : 'inset 0 0 5px rgba(58,38,20,0.22)',
+                transformOrigin: 'center top',
+                transform: `translateZ(${-(isDuelCard ? thicknessPx : paperDepth) / 2}px) rotateX(90deg)`,
+              }}
+            >
+              {/* Crimson & Gold Bookbinder's Headband ("精装堵头布") */}
+              {!isDuelCard && (
+                <div
+                  className="h-full w-[5px]"
+                  style={{
+                    background:
+                      'repeating-linear-gradient(180deg, #9F2B2B 0px, #9F2B2B 2px, #EAB869 2px, #EAB869 4px)',
+                  }}
+                />
+              )}
+            </div>
+          )}
+
+          {/* E. Crimson Silk Bookmark Ribbon peeking from bottom of selected tome */}
+          {!isDuelCard && isSelected && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-2.5 left-[56%] h-3.5 w-[6px]"
+              style={{
+                background: 'linear-gradient(180deg, #7F1D1D 0%, #B91C1C 100%)',
+                clipPath: 'polygon(0% 0%, 100% 0%, 100% 100%, 50% 74%, 0% 100%)',
+                transform: 'translateZ(1px) rotateZ(-6deg)',
+              }}
+            />
+          )}
+
+          {/* F. Rigid Front Hardcover Board (+Z) */}
           <div
-            className={`absolute inset-0 overflow-hidden rounded-[6px] border bg-[#0D1320] ${
-              isSelected
-                ? 'border-amber-200/95'
-                : hovered
-                  ? 'border-white/60'
-                  : isDuelCard
-                    ? 'border-amber-200/35'
-                    : 'border-white/22'
+            className={`absolute inset-0 overflow-hidden bg-[#120e0b] ${
+              isDuelCard ? 'rounded-[6px] border' : 'rounded-r-[5px] rounded-l-[2px] border'
             }`}
             style={{
-              transform: show3DVolume ? `translateZ(${thicknessPx / 2}px)` : undefined,
-              backfaceVisibility: 'hidden',
+              borderColor: isSelected
+                ? rarityCfg?.foilHex ?? '#F2E7D5'
+                : hovered
+                  ? 'rgba(245, 237, 224, 0.68)'
+                  : isDuelCard
+                    ? 'rgba(234, 184, 105, 0.42)'
+                    : 'rgba(245, 237, 224, 0.3)',
+              transform: `translateZ(${thicknessPx / 2}px)`,
               boxShadow:
                 isDuelCard && isSelected
-                  ? `0 0 22px ${rarityCfg?.foilHex ?? '#FDE68A'}66`
-                  : undefined,
+                  ? `0 0 18px ${rarityCfg?.foilHex ?? '#EAB869'}48`
+                  : !isDuelCard
+                    ? 'inset -1.5px 0 0 rgba(255,248,235,0.28), inset 0 1px 0 rgba(255,248,235,0.22)'
+                    : undefined,
             }}
           >
             {coverUrl ? (
@@ -203,34 +346,50 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="flex h-full w-full flex-col justify-between p-3">
-                <span className="font-mono text-[10px] text-white/60">
+              <div className="flex h-full w-full flex-col justify-between bg-[#1b1510] p-3 text-[#f5ede0]">
+                <span className="font-mono-tabular text-[10px] opacity-60">
                   {book.format.toUpperCase()}
                 </span>
-                <span className="line-clamp-3 text-xs font-bold">{book.title}</span>
+                <div>
+                  <div className="font-editorial line-clamp-3 text-xs font-semibold leading-snug">
+                    {book.title}
+                  </div>
+                  <div className="mt-1 truncate text-[10px] opacity-65">{book.author}</div>
+                </div>
               </div>
             )}
 
-            {/* Holographic rainbow foil glaze overlay on active Zotero Duel Card */}
+            {/* Holographic foil glaze on Zotero Duel Card */}
             {isDuelCard && show3DVolume && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 mix-blend-screen"
                 style={{
-                  opacity: isSelected ? 0.28 : 0.14,
-                  background: `linear-gradient(${122 + tiltY * 3}deg, transparent 12%, rgba(253,224,71,0.48) 32%, rgba(56,189,248,0.45) 50%, rgba(244,114,182,0.38) 66%, transparent 86%)`,
+                  opacity: isSelected ? 0.26 : 0.14,
+                  background: `linear-gradient(${122 + tiltY * 3}deg, transparent 14%, rgba(253,224,71,0.46) 34%, rgba(56,189,248,0.38) 52%, rgba(244,114,182,0.32) 68%, transparent 86%)`,
                 }}
               />
             )}
 
+            {/* Hardcover French-Joint Pressed Spine Groove ("精装书槽压痕") + Satin Sheen */}
             {!isDuelCard && (
               <>
-                <div className="pointer-events-none absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/45 via-white/15 to-transparent" />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/58 to-transparent px-2.5 pb-2 pt-7">
-                  <div className="font-editorial truncate text-[11.5px] font-bold leading-tight tracking-wide text-amber-50">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-[10px]"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, rgba(0,0,0,0.52) 0%, rgba(255,255,255,0.22) 32%, rgba(0,0,0,0.44) 68%, rgba(255,255,255,0.14) 88%, transparent 100%)',
+                  }}
+                />
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/52 to-transparent px-2.5 pb-2 pt-6 transition-opacity duration-200"
+                  style={{ opacity: isSelected ? 0 : 1 }}
+                >
+                  <div className="font-editorial truncate text-[11px] font-bold leading-tight tracking-wide text-[#f7efe2]">
                     {book.title}
                   </div>
-                  <div className="mt-0.5 flex items-center justify-between font-mono text-[9px] text-white/70">
+                  <div className="font-mono-tabular mt-0.5 flex items-center justify-between text-[8.5px] text-white/70">
                     <span className="truncate pr-1">{book.author}</span>
                     <span>{Math.round(book.progress.percentage)}%</span>
                   </div>
@@ -239,117 +398,52 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
             )}
           </div>
 
-          {/* Side Spine & Metallic / Paper Edges */}
-          {show3DVolume && (
-            <>
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 rounded-l-[2px] border-y border-l border-white/30"
-                style={{
-                  width: `${thicknessPx}px`,
-                  background: isDuelCard
-                    ? `linear-gradient(180deg, ${rarityCfg?.foilHex ?? '#FDE68A'} 0%, ${book.accentColor} 100%)`
-                    : `linear-gradient(180deg, ${book.accentColor} 0%, #0A0F1C 100%)`,
-                  transformOrigin: 'left center',
-                  transform: `translateZ(${thicknessPx / 2}px) rotateY(-90deg)`,
-                }}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-[2px] right-0"
-                style={{
-                  width: `${thicknessPx}px`,
-                  background: isDuelCard
-                    ? `linear-gradient(180deg, ${rarityCfg?.foilHex ?? '#FDE68A'} 0%, ${book.accentColor} 100%)`
-                    : 'repeating-linear-gradient(90deg, #EFE9DC 0px, #EFE9DC 2px, #D6CEBE 2px, #D6CEBE 3px)',
-                  transformOrigin: 'right center',
-                  transform: `translateZ(${thicknessPx / 2}px) rotateY(90deg)`,
-                }}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-[2px] top-0"
-                style={{
-                  height: `${thicknessPx}px`,
-                  background: isDuelCard
-                    ? rarityCfg?.foilHex ?? '#FDE68A'
-                    : 'repeating-linear-gradient(0deg, #F3EEE2 0px, #F3EEE2 2px, #D8D0C0 2px, #D8D0C0 3px)',
-                  transformOrigin: 'center top',
-                  transform: `translateZ(${thicknessPx / 2}px) rotateX(90deg)`,
-                }}
-              />
-            </>
-          )}
-
-          {/* 4. Floating 3D Hologram Projection & Action Dock when Standing Upright */}
+          {/* 4. Non-Overlapping Upright Callouts & Action Dock */}
           {isSelected && isDuelCard && book.zotero ? (
             <>
-              {/* UPWARD 3D HOLOGRAPHIC TITLE & QUARTILE PROJECTION (Magnified & Crystal-Clear!) */}
               <div
-                className="pointer-events-none absolute bottom-[101%] left-1/2 flex w-[258px] -translate-x-1/2 flex-col items-center"
+                className="pointer-events-none absolute bottom-[102%] left-1/2 flex w-[244px] -translate-x-1/2 flex-col items-center"
                 style={{
-                  transform: `translateZ(${thicknessPx + 36}px)`,
+                  transform: `translateZ(${thicknessPx + 34}px)`,
                 }}
               >
-                {/* Floating 3D Hologram Glass Card */}
                 <div
-                  className="relative w-full overflow-hidden rounded-xl border-2 px-3 py-2 shadow-2xl"
                   style={{
-                    borderColor: rarityCfg?.foilHex ?? '#FDE68A',
-                    background:
-                      'linear-gradient(180deg, rgba(6, 12, 26, 0.96) 0%, rgba(12, 20, 38, 0.94) 100%)',
-                    boxShadow: `0 10px 28px rgba(0,0,0,0.88), 0 0 22px rgba(56,189,248,0.32), inset 0 0 14px ${rarityCfg?.foilHex ?? '#FDE68A'}28`,
+                    borderColor: rarityCfg?.foilHex ?? '#EAB869',
+                    backgroundColor: 'var(--surface)',
+                    color: 'var(--ink)',
                   }}
+                  className="w-full rounded-[8px] border px-3 py-2 shadow-2xl"
                 >
-                  {/* Subtle hologram scanlines */}
                   <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 opacity-20"
-                    style={{
-                      background:
-                        'repeating-linear-gradient(0deg, rgba(125,211,252,0.22) 0px, rgba(125,211,252,0.22) 1px, transparent 1px, transparent 4px)',
-                    }}
-                  />
-
-                  {/* Top Row inside Hologram: Quartile + Journal + IF (Never covered!) */}
-                  <div className="relative flex items-center justify-between gap-1.5 border-b border-white/15 pb-1 font-mono text-[10.5px] font-extrabold">
-                    <span className="truncate text-amber-300">
+                    style={{ borderColor: 'var(--line)' }}
+                    className="font-mono-tabular flex items-center justify-between gap-1.5 border-b pb-1 text-[10.5px] font-semibold"
+                  >
+                    <span className="truncate" style={{ color: 'var(--accent)' }}>
                       ★ {book.zotero.quartile || 'PAPER'}
                     </span>
-                    <span className="shrink-0 rounded bg-sky-500/25 px-1.5 py-0.2 text-sky-200">
+                    <span
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--ink)',
+                      }}
+                      className="shrink-0 rounded-[4px] px-1.5 py-0.2"
+                    >
                       {typeof book.zotero.impactFactor === 'number'
                         ? `IF ${book.zotero.impactFactor.toFixed(1)}`
                         : book.zotero.publicationTitle || `★${book.zotero.starLevel}`}
                     </span>
                   </div>
-
-                  {/* Magnified 2~3 Line 3D Holographic Paper Title */}
-                  <div
-                    className="relative mt-1.5 line-clamp-2 text-left text-[13px] font-bold leading-snug tracking-wide text-white"
-                    style={{
-                      textShadow: '0 1px 10px rgba(56, 189, 248, 0.55)',
-                    }}
-                  >
+                  <div className="mt-1.5 line-clamp-2 text-left text-[12.5px] font-semibold leading-snug">
                     {book.title}
                   </div>
                 </div>
-
-                {/* Holographic Light-Beam Emitter Cone rising from Card Top Rim */}
-                <div
-                  aria-hidden="true"
-                  className="h-3.5 w-28"
-                  style={{
-                    clipPath: 'polygon(0% 0%, 100% 0%, 72% 100%, 28% 100%)',
-                    background: `linear-gradient(180deg, rgba(56,189,248,0.52) 0%, ${rarityCfg?.foilHex ?? '#FDE68A'}40 60%, transparent 100%)`,
-                  }}
-                />
               </div>
 
-              {/* BOTTOM-FRONT 3D ACTION DOCK (`[阅读]` + `[Zotero]` — Zero overlap with top tags!) */}
               <div
                 className="absolute -bottom-3.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5"
                 style={{
-                  transform: `translateZ(${thicknessPx + 28}px)`,
+                  transform: `translateZ(${thicknessPx + 26}px)`,
                 }}
               >
                 <button
@@ -358,9 +452,9 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
                     e.stopPropagation();
                     onOpenReader();
                   }}
-                  className="flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-300 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-950 shadow-lg transition hover:scale-105 hover:bg-amber-200"
+                  className="ts-btn ts-btn--gold ts-btn--sm h-[26px] shadow-lg"
                 >
-                  <BookOpen className="h-3 w-3 stroke-[2.5]" />
+                  <BookOpen className="h-3 w-3" />
                   <span>阅读</span>
                 </button>
                 {onOpenInZotero && (
@@ -371,7 +465,12 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
                       onOpenInZotero();
                     }}
                     title="在桌面 Zotero 中打开并定位页码"
-                    className="flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/75 bg-slate-950/95 px-2.5 py-1 text-[10.5px] font-bold text-amber-200 shadow-lg transition hover:scale-105 hover:bg-slate-900"
+                    style={{
+                      backgroundColor: 'var(--surface)',
+                      color: 'var(--ink)',
+                      borderColor: rarityCfg?.foilHex ?? 'var(--line-strong)',
+                    }}
+                    className="flex h-[26px] items-center gap-1 whitespace-nowrap rounded-[4px] border px-2 text-[11px] font-medium shadow-lg"
                   >
                     <ExternalLink className="h-3 w-3" />
                     <span>Zotero</span>
@@ -383,14 +482,16 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
             isSelected && (
               <>
                 <div
-                  className="pointer-events-none absolute left-0 -top-8 flex items-center gap-1 whitespace-nowrap rounded-full border border-white/35 px-2 py-0.5 font-mono text-[9px] font-semibold text-white shadow-md"
                   style={{
-                    backgroundColor: book.accentColor,
-                    transform: `translateZ(${thicknessPx + 14}px)`,
+                    backgroundColor: 'var(--surface)',
+                    color: 'var(--ink)',
+                    borderColor: 'var(--line-strong)',
+                    transform: `translateZ(${thicknessPx / 2 + 14}px)`,
                   }}
+                  className="font-mono-tabular pointer-events-none absolute left-0 -top-8 hidden h-[24px] items-center gap-1 whitespace-nowrap rounded-[5px] border px-2 text-[10px] font-medium shadow-md lg:flex"
                 >
                   <span>{book.format.toUpperCase()}</span>
-                  <span>·</span>
+                  <span style={{ color: 'var(--muted)' }}>·</span>
                   <span>{Math.round(book.progress.percentage)}%</span>
                 </div>
 
@@ -400,12 +501,14 @@ export const RunwayBookSlot: React.FC<RunwayBookSlotProps> = React.memo(
                     e.stopPropagation();
                     onOpenReader();
                   }}
-                  className="absolute right-0 -top-8 flex items-center gap-1 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-950 shadow-md transition hover:scale-105 hover:bg-sky-100 active:scale-95"
                   style={{
-                    transform: `translateZ(${thicknessPx + 22}px)`,
+                    backgroundColor: 'var(--action)',
+                    color: 'var(--action-ink)',
+                    transform: `translateZ(${thicknessPx / 2 + 18}px)`,
                   }}
+                  className="absolute right-0 -top-8 flex h-[24px] items-center gap-1 whitespace-nowrap rounded-[5px] px-2.5 text-[11px] font-semibold shadow-md transition hover:opacity-90 active:scale-95"
                 >
-                  <BookOpen className="h-2.5 w-2.5 stroke-[2.5]" />
+                  <BookOpen className="h-2.5 w-2.5" />
                   <span>翻开</span>
                 </button>
               </>

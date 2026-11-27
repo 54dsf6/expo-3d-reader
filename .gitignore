@@ -10,3 +10,15 @@ coverage
 .env.*
 .DS_Store
 Thumbs.db
+.taste-skill
+.hallmark
+
+# Android Gradle build outputs (keep android/ project sources tracked for CI APK builds)
+android/.gradle
+android/captures
+android/local.properties
+android/build
+android/app/build
+android/app/release
+*.apk
+*.aab

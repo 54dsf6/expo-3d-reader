@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">立体藏书阁</string>
+    <string name="title_activity_main">立体藏书阁</string>
+    <string name="package_name">com.exporeader.codex</string>
+    <string name="custom_url_scheme">com.exporeader.codex</string>
+</resources>

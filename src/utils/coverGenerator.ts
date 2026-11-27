@@ -777,3 +777,24 @@ export async function generateBlueprintCover(opts: {
 
   return { blob, accentColor: resolvedAccent };
 }
+
+/**
+ * Computes a tactile physical hardcover thickness ratio (0.46 .. 0.96) for regular books
+ * so even concise handbooks or built-in sample codices render with substantial bound-book mass
+ * rather than looking like flat cards, while preserving true scaling for massive tomes.
+ */
+export function getPhysicalThicknessRatio(book: {
+  id: string;
+  title: string;
+  category?: 'book' | 'zotero';
+  thicknessRatio: number;
+  isSample?: boolean;
+}): number {
+  if (book.category === 'zotero') return 0.12;
+  if (!book.isSample && book.thicknessRatio >= 0.48) {
+    return Math.min(1, book.thicknessRatio);
+  }
+  const h = hashString(`${book.title}::${book.id}`);
+  const variedBase = 0.48 + (h % 42) / 100; // 0.48 .. 0.89 deterministic per-volume bulk
+  return Math.min(0.96, Math.max(book.thicknessRatio, variedBase));
+}

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { BookMeta } from '../types';
+import { getPhysicalThicknessRatio } from '../utils/coverGenerator';
 
 interface Book3DStageProps {
   book: BookMeta;
@@ -341,18 +342,18 @@ export const Book3DStage: React.FC<Book3DStageProps> = ({ book, coverUrl }) => {
     spineRidge.scale.set(0.14, 1, 0.32);
     bookGroup.add(spineRidge);
 
-    // Subtle CAD bounding aura
+    // Refined subtle architectural plinth + contact shadow (unboxed spatial pedestal)
     const auraGeo = new THREE.BoxGeometry(bookW + 0.08, bookH + 0.08, 1.0);
     const auraEdges = new THREE.EdgesGeometry(auraGeo);
     const auraMat = new THREE.LineBasicMaterial({
       color: 0xd8a46f,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.14,
     });
     const auraWireframe = new THREE.LineSegments(auraEdges, auraMat);
     bookGroup.add(auraWireframe);
 
-    // Soft ground contact shadow disc + wireframe plinth
+    // Soft ground contact shadow disc
     const shadowTex = createShadowDiscTexture();
     const shadowGeo = new THREE.PlaneGeometry(2.8, 1.8);
     shadowGeo.rotateX(-Math.PI / 2);
@@ -360,7 +361,7 @@ export const Book3DStage: React.FC<Book3DStageProps> = ({ book, coverUrl }) => {
       map: shadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.75,
+      opacity: 0.68,
     });
     const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
     shadowDisc.position.set(0, -1.86, 0);
@@ -369,9 +370,9 @@ export const Book3DStage: React.FC<Book3DStageProps> = ({ book, coverUrl }) => {
     const plinthGeo = new THREE.BoxGeometry(2.55, 0.14, 1.65);
     const plinthEdges = new THREE.EdgesGeometry(plinthGeo);
     const plinthMat = new THREE.LineBasicMaterial({
-      color: 0xf4e4c8,
+      color: 0xd8a46f,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.2,
     });
     const plinth = new THREE.LineSegments(plinthEdges, plinthMat);
     plinth.position.set(0, -1.96, 0);
@@ -467,14 +468,15 @@ export const Book3DStage: React.FC<Book3DStageProps> = ({ book, coverUrl }) => {
     const h = handlesRef.current;
     if (!h) return;
 
-    stateRef.current.currentRotY = 0.68;
-    stateRef.current.targetRotY = -0.4;
-    stateRef.current.targetRotX = 0.16;
+    stateRef.current.currentRotY = 0.72;
+    stateRef.current.targetRotY = -0.48;
+    stateRef.current.targetRotX = 0.18;
     stateRef.current.scalePop = 0.93;
 
-    const totalDepth = 0.2 + Math.min(1, Math.max(0.14, book.thicknessRatio)) * 0.42;
-    const boardThick = 0.036;
-    const paperDepth = Math.max(0.1, totalDepth - boardThick * 1.6);
+    const physRatio = getPhysicalThicknessRatio(book);
+    const totalDepth = 0.26 + physRatio * 0.44;
+    const boardThick = 0.042;
+    const paperDepth = Math.max(0.16, totalDepth - boardThick * 1.6);
 
     h.paperMesh.scale.z = paperDepth;
     h.frontBoard.position.z = totalDepth / 2 - boardThick / 2;
@@ -581,11 +583,8 @@ export const Book3DStage: React.FC<Book3DStageProps> = ({ book, coverUrl }) => {
         onPointerCancel={handlePointerUp}
         onDoubleClick={handleDoubleClick}
         className="h-full w-full overflow-hidden cursor-grab active:cursor-grabbing"
-        title="按住拖拽可 360° 旋转检视精装飘口与圆脊，双击切换书脊/书口视角"
+        title="按住拖拽可 360° 旋转检视精装书脊与书口，双击切换视角"
       />
-      <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-black/55 px-3 py-0.5 font-mono text-[10px] tracking-wider text-amber-100/55 backdrop-blur-sm">
-        拖拽检视精装飘口与圆脊 · 双击翻转
-      </div>
     </div>
   );
 };

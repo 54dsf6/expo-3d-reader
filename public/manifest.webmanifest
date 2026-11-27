@@ -1,0 +1,31 @@
+{
+  "name": "Expo · 立体藏书阁",
+  "short_name": "立体藏书阁",
+  "description": "3D 立体书架与本地电子书阅读器（支持 EPUB、PDF、TXT、Markdown 与全息文献卡）",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#15100c",
+  "theme_color": "#15100c",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

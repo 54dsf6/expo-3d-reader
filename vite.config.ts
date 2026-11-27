@@ -544,7 +544,14 @@ function createZoteroMiddleware() {
           if (apiRes.status >= 200 && apiRes.status < 300) {
             const totalHeader = apiRes.headers['total-results'];
             const total = Number(Array.isArray(totalHeader) ? totalHeader[0] : totalHeader || '0');
-            sendJson(res, 200, { online: true, apiEnabled: true, totalItems: total });
+            const verHeader = apiRes.headers['x-zotero-version'];
+            const zoteroVersion = Array.isArray(verHeader) ? verHeader[0] : verHeader || undefined;
+            sendJson(res, 200, {
+              online: true,
+              apiEnabled: true,
+              totalItems: total,
+              zoteroVersion,
+            });
             return;
           }
           const connRes = await zoteroHttpGet('/connector/ping', 1200).catch(() => null);

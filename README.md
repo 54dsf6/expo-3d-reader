@@ -70,6 +70,27 @@ npm run build
 
 ---
 
+## 📱 安卓手机端 (APK) 与移动端支持
+
+本项目在**完整保留桌面端三栏空间体验**的基础上，原生内置 **Capacitor Android 工程 (`android/`)** 与 **移动端单手触控交互**（3D 书排触控惯性穿梭、底部悬浮藏书坞、上滑式 3D 展台抽屉、刘海屏安全区与安卓物理返回键栈拦截）：
+
+### 方式一：GitHub Actions 云端一键生成 `.apk` 安装包（无需本机安装 Android Studio）
+仓库已预置 [`.github/workflows/build-android-apk.yml`](./.github/workflows/build-android-apk.yml) 自动打包工作流：
+1. 将代码推送到 GitHub `main` 分支（或在仓库 **Actions → Build Android APK** 页面点击 **Run workflow**）；
+2. 构建完成后，在当次 Workflow 底部的 **Artifacts** 中下载 `Expo-3D-Reader-Android-APK`（解压即得 `Expo-3D-Reader-Android.apk`，可直接发给安卓手机安装）；
+3. 若推送 `v*` 版本标签（如 `git tag v0.3.0 && git push origin v0.3.0`），工作流会自动创建 **GitHub Release** 并附上 `.apk` 直链。
+
+### 方式二：手机浏览器 PWA 离线安装
+若将 `npm run build` 生成的 `dist/` 部署至任意 HTTPS 静态托管（如 Vercel / Cloudflare Pages / GitHub Pages），安卓或 iOS 手机使用浏览器访问并点击 **「添加到主屏幕 / 安装应用」** 即可全屏离线使用。
+
+### 方式三：本地编译 APK（若本机已安装 JDK 21 与 Android SDK）
+```bash
+npm run android:sync
+cd android && ./gradlew assembleDebug
+```
+
+---
+
 ## ⌨️ 快捷键一览
 
 | 快捷键 | 场景 | 功能说明 |
@@ -87,6 +108,12 @@ npm run build
 - **100% 本地存储**：导入的电子书、自定义封面与阅读进度全部保存在浏览器本地 `IndexedDB`（接口抽象于 [`src/storage/storageAdapter.ts`](./src/storage/storageAdapter.ts)，便于无缝迁移至 Tauri v2 桌面端）。
 - **零写入只读 Zotero 桥**：`/api/zotero/*` 仅响应本机 `127.0.0.1` 回环的 `GET` 请求，绝不向用户的 `zotero.sqlite` 写入或删除任何数据；读取本地 PDF 时严格通过 Zotero 官方条目元数据校验 `.pdf` 附件路径，杜绝任意文件读取与自定义协议注入。
 - **EPUB / Markdown 内容净化**：基于 `DOMPurify` 严格过滤内嵌脚本与危险协议链接。
+
+---
+
+## 📋 更新日志（Changelog）
+
+最新 **v0.3.0** 已上线 **Android 原生客户端（Capacitor APK）、3D 书排手机触屏惯性穿梭、底部悬浮藏书坞与上滑 3D 展台、多空间色温全局同步及四色护眼/三款正文字体排版面板**。完整版本历史请查看 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ---
 

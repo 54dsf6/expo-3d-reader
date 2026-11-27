@@ -1,7 +1,7 @@
 {
   "name": "expo-3d-reader",
   "private": false,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open-source 3D spatial e-book reader & Zotero holographic academic duel-card shelf inspired by Shopify Editions Expo Mode (EPUB, PDF, TXT, Markdown, Zotero)",
   "license": "MIT",
   "type": "module",
@@ -23,9 +23,14 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npx cap open android"
   },
   "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/status-bar": "^8.0.4",
     "dompurify": "^3.2.4",
     "idb": "^8.0.2",
     "jszip": "^3.10.1",
@@ -37,6 +42,8 @@
     "three": "^0.174.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
     "@tailwindcss/vite": "^4.0.9",
     "@types/dompurify": "^3.0.5",
     "@types/react": "^19.0.10",

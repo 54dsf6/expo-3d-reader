@@ -1,0 +1,17 @@
+{
+  "appId": "com.exporeader.codex",
+  "appName": "立体藏书阁",
+  "webDir": "dist",
+  "backgroundColor": "#15100c",
+  "android": {
+    "backgroundColor": "#15100c",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "backgroundColor": "#15100c",
+      "style": "DARK"
+    }
+  }
+}

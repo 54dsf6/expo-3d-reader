@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import type { ShelfMode } from '../types';
+import type { ShelfMode, WorkspaceGrade } from '../types';
 
 export type SpaceBackdropTheme = 'davinci' | 'cobalt' | 'aurora' | 'amber';
 
@@ -8,7 +8,19 @@ interface PolarBlueprintBgProps {
   scrollOffset: number;
   accentColor?: string;
   backdropTheme?: SpaceBackdropTheme;
+  grade?: WorkspaceGrade;
 }
+
+const LIGHT_VELLUM_PALETTE = {
+  baseTop: '#F7F1E5',
+  baseMid: '#EFE6D6',
+  baseBottom: '#E6DAC4',
+  horizonGlow: '#D8A46F',
+  secondaryGlow: '#C48B56',
+  inkPrimary: '#4A3525',
+  chalkSanguine: '#B85238',
+  ringStroke: 'rgba(74, 53, 37, 0.16)',
+};
 
 const THEME_PALETTES: Record<
   SpaceBackdropTheme,
@@ -116,10 +128,12 @@ export const PolarBlueprintBg: React.FC<PolarBlueprintBgProps> = React.memo(({
   scrollOffset,
   accentColor = '#C88A4B',
   backdropTheme = 'davinci',
+  grade = 'dark',
 }) => {
   const is3D = mode === '3d';
-  const palette = THEME_PALETTES[backdropTheme];
-  const isDaVinci = backdropTheme === 'davinci';
+  const isLight = grade === 'light';
+  const palette = isLight ? LIGHT_VELLUM_PALETTE : THEME_PALETTES[backdropTheme];
+  const isDaVinci = isLight || backdropTheme === 'davinci';
   const grainUrl = useMemo(() => createPaperGrainDataUrl(), []);
 
   const ringRadii = [150, 245, 355, 475, 605, 750];

@@ -1,8 +1,10 @@
 export type BookFormat = 'epub' | 'pdf' | 'txt' | 'md';
 export type BookStatus = 'unread' | 'reading' | 'finished';
-export type ReaderTheme = 'light' | 'sepia' | 'dark';
+export type ReaderTheme = 'light' | 'sepia' | 'sage' | 'dark';
+export type ReaderFontFamily = 'serif' | 'sans' | 'kai';
 export type PageTurnMode = 'scroll' | 'slide' | 'flip';
 export type ShelfMode = '3d' | '2d';
+export type WorkspaceGrade = 'dark' | 'light';
 export type ShelfFilter = 'all' | 'reading' | 'unread' | 'finished' | BookFormat | 'zotero';
 
 export type PaperRarity =
@@ -85,6 +87,7 @@ export interface ParsedBook {
 
 export interface ReaderPreferences {
   theme: ReaderTheme;
+  fontFamily?: ReaderFontFamily;
   pageTurnMode: PageTurnMode;
   fontSize: number;
   lineHeight: number;
